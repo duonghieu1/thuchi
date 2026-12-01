@@ -1,19 +1,22 @@
 # Sổ Chi
 
-Webapp tiếng Việt để ghi khoản chi, mở MoMo hoặc MBBank, xác nhận kết quả và xem chi tiêu theo danh mục. Giao diện dùng được trên điện thoại và máy tính. Có thể thêm vào màn hình chính từ Safari trên iPhone hoặc Chrome trên Android.
+Webapp tiếng Việt để ghi khoản chi, mở MoMo hoặc ứng dụng ngân hàng qua VietQR, xác nhận kết quả và xem chi tiêu theo danh mục. Giao diện dùng được trên điện thoại và máy tính. Có thể thêm vào màn hình chính từ Safari trên iPhone hoặc Chrome trên Android.
 
 ## Luồng thanh toán
 
 1. Nhập số tiền bằng VND, chọn danh mục và ứng dụng.
 2. Sổ Chi lưu khoản ở trạng thái **Chờ xác nhận** trước khi mở app thanh toán. Số tiền nhập dùng để theo dõi và cần được kiểm tra lại trên ứng dụng thanh toán.
-3. Trong MoMo, chọn **Quét mã**. Trong MBBank, chọn **QR Pay**. Sổ Chi dùng deeplink VietQR để mở MBBank và thử liên kết mở app của MoMo, kèm đường dẫn chính thức nếu thiết bị không xử lý được.
+3. Mở ứng dụng và chọn chức năng quét mã QR. Sổ Chi dùng deeplink VietQR để mở ứng dụng ngân hàng và dùng liên kết mở app của MoMo.
 4. Quay lại Sổ Chi, chọn **Đã thanh toán** hoặc **Hủy khoản chi**. Có thể xử lý sau trong **Lịch sử**. Phân tích chỉ tính khoản đã xác nhận, theo tháng xác nhận ở múi giờ Việt Nam.
+
+Trong **Danh mục → Ứng dụng thanh toán**, chọn các ứng dụng bạn muốn thấy khi ghi khoản chi mới rồi bấm **Lưu lựa chọn**. Mặc định có MoMo, MBBank và VCB Digibank. Sổ Chi lưu lựa chọn theo tài khoản đã đăng nhập hoặc trong trình duyệt ở chế độ dùng thử.
 
 Với QR do người nhận tạo và quét trong app bên ngoài, Sổ Chi dùng xác nhận thủ công. Callback của MoMo dành cho các lệnh thanh toán do đối tác tạo trước với mã đơn riêng.
 
 - [VietQR Bank Deeplink](https://www.vietqr.io/deeplink/bank-apps)
 - [MoMo One-Time Payments](https://developers.momo.vn/v3/docs/payment/api/wallet/onetime/)
 - [MB hướng dẫn QR Pay](https://www.mbbank.com.vn/tin-tuc/blog/thanh-toan-bang-ma-qr)
+- [Vietcombank hướng dẫn chuyển tiền bằng QR](https://portal.vietcombank.com.vn/content/personal/KhoAnh/20221130_HDSD%20VCB%20DIGIBANK/Tao%20ma%20va%20chuyen%20tien%20bang%20QR.pdf#page=1)
 
 ## Chạy thử
 

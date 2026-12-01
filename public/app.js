@@ -1,3 +1,5 @@
+import {providers, providerIds, defaultProviders} from './providers.js';
+
 const paths = {
   wallet:'<path d="M20 8V6a2 2 0 0 0-2-2H5a3 3 0 0 0 0 6h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a3 3 0 0 1-3-3V7"/><path d="M21 14h-5a1 1 0 0 0 0 2h5"/>',
   home:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -29,10 +31,6 @@ const base = [
   ['heart','Sức khỏe','#cb7892','#fbeef2','#99516a'],['game','Giải trí','#6c83c1','#edf1fb','#4d61a1'],
   ['other','Khác','#809184','#eff2ed','#576b5c']
 ].map(([id,name,color,bg,ink])=>({id,name,color,bg,ink,glyph:id==='other'?'dots':id}));
-const providers = {
-  momo:{name:'MoMo',logo:'MoMo',link:'momo://app',fallback:'https://www.momo.vn/tai-app',guide:'Mở MoMo và chọn Quét mã.'},
-  mb:{name:'MBBank',logo:'MB',link:'https://dl.vietqr.io/pay?app=mb',fallback:'https://mbbank.onelink.me/jDLk/7b94fc9d',guide:'Mở MBBank và chọn QR Pay.'}
-};
 const pages = {home:['Tổng quan','home'],analysis:['Phân tích','chart'],history:['Lịch sử','clock'],categories:['Danh mục','tags']};
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
@@ -46,11 +44,12 @@ const monthText = key => { const [year,month] = key.split('-'); return `Tháng $
 const vnd = amount => money.format(amount)+' ₫';
 const clean = value => String(value ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const storeKey = 'sochi.demo.v1';
-const draft = {amount:'',category:'food',note:'',provider:'momo',id:null};
-let state = {mode:'demo', user:null,categories:[],expenses:[]};
+const draft = {amount:'',category:'food',note:'',provider:defaultProviders[0],id:null};
+let state = {mode:'demo', user:null,categories:[],expenses:[],visibleProviders:defaultProviders};
 let filters = {month:currentMonth(),historyMonth:'all',status:'all',category:'all'};
 let toastTimer;
 let launching = false;
+let savingProviders = false;
 
 function seed() {
   const today = dateText(Date.now()).split('/')[0];
@@ -69,7 +68,7 @@ function seed() {
 function readDemo() {
   try { return JSON.parse(localStorage.getItem(storeKey)) || seed(); } catch { return seed(); }
 }
-function demoSave() { localStorage.setItem(storeKey,JSON.stringify(state)); }
+function demoSave(nextState=state) { localStorage.setItem(storeKey,JSON.stringify(nextState)); }
 function categories() {
   return [...base,...state.categories.map(c=>({...c,color:'#729d65',bg:'#eef4e9',ink:'#416740',glyph:'tags'}))];
 }
@@ -123,6 +122,7 @@ function home(pending) {
     </div>`;
 }
 function expenseForm() {
+  const choices=state.visibleProviders;
   return `<section class="card form-card" id="new-expense">
     <header class="form-head"><span class="tile-icon">${icon('plus')}</span><div><h2>Khoản chi mới</h2><p>Nhập thông tin trước khi mở app thanh toán.</p></div></header>
     <form id="expense-form">
@@ -130,11 +130,17 @@ function expenseForm() {
       <div class="field-line"><span class="field-label" id="cat-label">Danh mục</span><button class="text-button" type="button" data-new-category>+ Tạo danh mục</button></div>
       <div class="category-grid" role="group" aria-labelledby="cat-label">${categories().map(cat=>`<button class="chip" type="button" data-category="${clean(cat.id)}" aria-pressed="${cat.id===draft.category}">${icon(cat.glyph)}${clean(cat.name)}</button>`).join('')}</div>
       <label class="field"><span>Ghi chú <span class="optional">(không bắt buộc)</span></span><input name="note" maxlength="140" placeholder="Ví dụ: Cà phê sáng" value="${clean(draft.note)}"></label>
-      <fieldset class="providers"><legend class="field-label">Ứng dụng thanh toán</legend><div class="provider-grid">${Object.entries(providers).map(([id,p])=>`<label class="provider"><span class="provider-logo ${id}">${p.logo}</span>${p.name}<input type="radio" name="provider" value="${id}" ${id===draft.provider?'checked':''}></label>`).join('')}</div></fieldset>
-      <p class="form-error" role="alert"></p><button class="primary wide" type="submit">Tiếp tục thanh toán ${icon('arrow')}</button>
+      <fieldset class="providers"><legend class="field-label">Ứng dụng thanh toán</legend>
+        ${choices.length?`<div class="provider-grid">${choices.map(id=>providerChoice(id,'radio',id===draft.provider)).join('')}</div>`:'<p class="provider-help">Chưa có ứng dụng nào được bật. <a href="#/categories">Chọn trong Danh mục</a>.</p>'}
+      </fieldset>
+      <p class="form-error" role="alert"></p><button class="primary wide" type="submit" ${choices.length?'':'disabled'}>Tiếp tục thanh toán ${icon('arrow')}</button>
       <p class="form-foot">Số tiền được ghi lại để theo dõi chi tiêu.</p>
     </form>
   </section>`;
+}
+function providerChoice(id,type,checked) {
+  const provider=providers[id];
+  return `<label class="provider"><span class="provider-logo ${id}" aria-hidden="true">${provider.logo}</span>${provider.name}<input type="${type}" name="provider" value="${id}" ${checked?'checked':''}></label>`;
 }
 function transactionList(rows,title,description) {
   if (!rows.length) return `<div class="empty"><span class="tile-icon">${icon('receipt')}</span><strong>${title}</strong>${description}</div>`;
@@ -167,7 +173,19 @@ function history() {
 }
 function categoryPage() {
   return heading('Danh mục chi tiêu','Chọn danh mục có sẵn hoặc tạo danh mục cho riêng bạn.',`<button type="button" class="primary" data-new-category>${icon('plus')} Tạo mới</button>`)+
-  `<ul class="category-list">${categories().map(cat=>`<li class="card">${tile(cat)}<span>${clean(cat.name)}</span></li>`).join('')}</ul>`;
+  `<ul class="category-list">${categories().map(cat=>`<li class="card">${tile(cat)}<span>${clean(cat.name)}</span></li>`).join('')}</ul>
+  <section class="card insight provider-settings" aria-labelledby="provider-settings-title">
+    <h2 id="provider-settings-title">Ứng dụng thanh toán</h2>
+    <p id="provider-settings-help">Chọn ứng dụng hiển thị khi ghi khoản chi mới.</p>
+    <form id="provider-settings-form" aria-describedby="provider-settings-help">
+      <fieldset class="providers" aria-labelledby="provider-settings-title" ${savingProviders||!canWrite()?'disabled':''}>
+        <div class="provider-grid">${providerIds.map(id=>providerChoice(id,'checkbox',state.visibleProviders.includes(id))).join('')}</div>
+        ${canWrite()?'<button type="submit" class="primary">Lưu lựa chọn</button>':''}
+      </fieldset>
+      <p class="form-error" role="alert"></p>
+      ${canWrite()?'':'<button type="button" class="secondary" data-account>Đăng nhập để lưu lựa chọn</button>'}
+    </form>
+  </section>`;
 }
 function showDialog(title,body) {
   dialog.innerHTML=`<header class="modal-title"><h2 id="dialog-title">${title}</h2><button class="close" type="button" data-close aria-label="Đóng">${icon('close')}</button></header>${body}`;
@@ -199,7 +217,7 @@ function paymentDialog(expense, returnPrompt=false) {
     ${expense.note?`<p class="modal-copy">${clean(expense.note)}</p>`:''}
     ${expense.status==='pending'?`
       <p class="modal-copy">${returnPrompt?'Xác nhận sau khi thấy thanh toán thành công trong ứng dụng.':provider.guide+' Kiểm tra số tiền trong app rồi quay lại đây để xác nhận.'}</p>
-      ${!returnPrompt?`<a class="primary wide" data-open-provider="${clean(expense.id)}" href="${provider.link}" ${expense.provider==='mb'?'target="_blank" rel="noopener noreferrer"':''}>${icon('qr')} Mở ${provider.name} ${icon('up')}</a><div class="modal-links"><a class="text-button" href="${provider.fallback}" target="_blank" rel="noopener noreferrer">Không mở được? Xem trang chính thức</a></div>`:''}
+      ${!returnPrompt?`<a class="primary wide" data-open-provider="${clean(expense.id)}" href="${provider.link}" ${provider.newTab?'target="_blank" rel="noopener noreferrer"':''}>${icon('qr')} Mở ${provider.name} ${icon('up')}</a>${provider.fallback?`<div class="modal-links"><a class="text-button" href="${provider.fallback}" target="_blank" rel="noopener noreferrer">Không mở được? Xem trang chính thức</a></div>`:''}`:''}
       <p class="form-error" role="alert"></p><div class="modal-actions"><button class="secondary" data-resolve="cancelled" data-id="${clean(expense.id)}">Hủy khoản chi</button><button class="primary" data-resolve="paid" data-id="${clean(expense.id)}">${icon('check')} Đã thanh toán</button></div>
       <p class="form-foot">Đóng cửa sổ này để xác nhận sau trong Lịch sử.</p>`
     :`<p class="modal-copy">${status[expense.status]} · Tạo ngày ${dateText(expense.createdAt)}${expense.resolvedAt?' · Cập nhật '+dateText(expense.resolvedAt):''}</p>`}`);
@@ -213,7 +231,37 @@ async function request(path,method='GET',data) {
 }
 function setState(result) {
   state=result;
+  const saved=result.visibleProviders;
+  setVisibleProviders(Array.isArray(saved)?providerIds.filter(id=>saved.includes(id)):defaultProviders);
   if (!months().includes(filters.month)) filters.month=currentMonth();
+}
+function setVisibleProviders(choices) {
+  state.visibleProviders=choices;
+  if (!choices.includes(draft.provider)) {
+    draft.provider=choices[0];
+    draft.id=null;
+  }
+}
+async function saveProviderSettings(form) {
+  if (!canWrite() || savingProviders) return;
+  const visibleProviders=new FormData(form).getAll('provider');
+  form.querySelector('.form-error').textContent='';
+  savingProviders=true;
+  form.querySelector('fieldset').disabled=true;
+  try {
+    const result=state.mode==='demo'?{visibleProviders}:await request('/api/payment-settings','PUT',{visibleProviders});
+    if (state.mode==='demo') demoSave({...state,visibleProviders});
+    setVisibleProviders(result.visibleProviders);
+    const currentForm=app.querySelector('#provider-settings-form');
+    if (currentForm!==form && ['home','categories'].includes(page())) render();
+    notify('Đã lưu ứng dụng thanh toán.');
+  } catch(error) {
+    formError(app.querySelector('#provider-settings-form') || form,error);
+  } finally {
+    savingProviders=false;
+    const fieldset=app.querySelector('#provider-settings-form fieldset');
+    if (fieldset) fieldset.disabled=false;
+  }
 }
 function formError(container,error) { container.querySelector('.form-error').textContent=error instanceof Error?error.message:String(error); }
 function uuid() { return crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''); }
@@ -234,7 +282,9 @@ app.addEventListener('change',event=>{
     render();
     app.querySelector(`[data-filter="${filter}"]`).focus();
   }
-  if (event.target.name==='provider') { draft.provider=event.target.value;draft.id=null; }
+  if (event.target.name==='provider' && event.target.form?.id==='expense-form') {
+    draft.provider=event.target.value;draft.id=null;
+  }
 });
 app.addEventListener('click',event=>{
   const trigger=event.target.closest('button');
@@ -252,12 +302,16 @@ app.addEventListener('click',event=>{
   }
 });
 app.addEventListener('submit',async event=>{
+  if (event.target.id==='provider-settings-form') {
+    event.preventDefault();
+    return saveProviderSettings(event.target);
+  }
   if (event.target.id!=='expense-form') return;
   event.preventDefault();
   if (!canWrite()) return accountDialog();
   const form=event.target;
   const button=form.querySelector('button[type=submit]');
-  if (button.disabled) return;
+  if (button.disabled || !state.visibleProviders.includes(draft.provider)) return;
   const amount=Number(draft.amount.replaceAll('.',''));
   if (!Number.isSafeInteger(amount) || amount<1 || amount>999999999999) return formError(form,'Nhập số tiền từ 1 đến 999.999.999.999 ₫.');
   button.disabled=true;

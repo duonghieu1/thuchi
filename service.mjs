@@ -1,3 +1,5 @@
+import {providerIds, defaultProviders} from './public/providers.js';
+
 export const builtin = new Map([
   ['food','Ăn uống'],['shop','Mua sắm'],['car','Di chuyển'],['bills','Hóa đơn'],
   ['heart','Sức khỏe'],['game','Giải trí'],['other','Khác']
@@ -57,17 +59,31 @@ export async function api(request,{db,user,mode,origin}) {
   const {pathname}=new URL(request.url);
   const {method}=request;
   if (method==='GET' && pathname==='/api/state') {
-    if (!user) return json({mode,user:null,expenses:[],categories:[]});
-    const [categories,rows]=await Promise.all([
+    if (!user) return json({mode,user:null,expenses:[],categories:[],visibleProviders:defaultProviders});
+    const [categories,rows,settings]=await Promise.all([
       db.all('SELECT id, name FROM categories WHERE owner = ? ORDER BY name_key',[user.id]),
-      db.all(`SELECT ${fields} FROM expenses WHERE owner = ? ORDER BY created_at DESC, id DESC`,[user.id])
+      db.all(`SELECT ${fields} FROM expenses WHERE owner = ? ORDER BY created_at DESC, id DESC`,[user.id]),
+      db.all('SELECT visible_providers FROM payment_settings WHERE owner = ?',[user.id])
     ]);
-    return json({mode,user:{name:user.name,email:user.email},categories,expenses:rows.map(expense)});
+    const visibleProviders=settings.length?JSON.parse(settings[0].visible_providers):defaultProviders;
+    return json({mode,user:{name:user.name,email:user.email},categories,expenses:rows.map(expense),visibleProviders});
   }
   if (!user) return fail('Đăng nhập để lưu khoản chi.',401);
   if (!safeWrite(request,origin)) return fail('Yêu cầu không hợp lệ.',403);
   const body=await input(request);
   if (!body || typeof body!=='object' || Array.isArray(body)) return fail('Dữ liệu không hợp lệ.');
+  if (method==='PUT' && pathname==='/api/payment-settings') {
+    const {visibleProviders}=body;
+    if (!Array.isArray(visibleProviders) || visibleProviders.length>providerIds.length ||
+        !visibleProviders.every(id=>providerIds.includes(id)) || new Set(visibleProviders).size!==visibleProviders.length) {
+      return fail('Danh sách ứng dụng thanh toán không hợp lệ.');
+    }
+    await db.all(
+      'INSERT INTO payment_settings (owner,visible_providers) VALUES (?,?) ON CONFLICT (owner) DO UPDATE SET visible_providers = excluded.visible_providers RETURNING owner',
+      [user.id,JSON.stringify(visibleProviders)]
+    );
+    return json({visibleProviders});
+  }
   if (method==='POST' && pathname==='/api/categories') {
     const name=typeof body.name==='string'?body.name.trim().normalize('NFC'):'';
     const nameKey=categoryKey(name);
@@ -84,7 +100,7 @@ export async function api(request,{db,user,mode,origin}) {
     const {id,amount,category,provider,note}=body;
     if (typeof id!=='string' || !idPattern.test(id) || !Number.isSafeInteger(amount) || amount<1 || amount>999999999999 ||
         typeof category!=='string' || (!builtin.has(category) && !idPattern.test(category)) ||
-        !['momo','mb'].includes(provider) || typeof note!=='string' || note.length>140 || note.includes('\0')) {
+        !providerIds.includes(provider) || typeof note!=='string' || note.length>140 || note.includes('\0')) {
       return fail('Kiểm tra số tiền, danh mục và thông tin thanh toán.');
     }
     if (!builtin.has(category) && !(await db.all('SELECT id FROM categories WHERE owner = ? AND id = ?',[user.id,category])).length) {
