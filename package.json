@@ -1,0 +1,14 @@
+{
+  "name": "so-chi",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "dev": "node server.mjs --demo",
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
+    "build": "node scripts/build.mjs",
+    "check": "node --check public/app.js && node --check service.mjs && node --check server.mjs && node --check public/sw.js"
+  },
+  "dependencies": { "jose": "^6.1.0", "pg": "^8.16.0" }
+}

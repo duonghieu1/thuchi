@@ -1,0 +1,46 @@
+# Sổ Chi
+
+Webapp tiếng Việt để ghi khoản chi, mở MoMo hoặc MBBank, xác nhận kết quả và xem chi tiêu theo danh mục. Giao diện dùng được trên điện thoại và máy tính. Có thể thêm vào màn hình chính từ Safari trên iPhone hoặc Chrome trên Android.
+
+## Luồng thanh toán
+
+1. Nhập số tiền bằng VND, chọn danh mục và ứng dụng.
+2. Sổ Chi lưu khoản ở trạng thái **Chờ xác nhận** trước khi mở app thanh toán. Số tiền nhập dùng để theo dõi và cần được kiểm tra lại trên ứng dụng thanh toán.
+3. Trong MoMo, chọn **Quét mã**. Trong MBBank, chọn **QR Pay**. Sổ Chi dùng deeplink VietQR để mở MBBank và thử liên kết mở app của MoMo, kèm đường dẫn chính thức nếu thiết bị không xử lý được.
+4. Quay lại Sổ Chi, chọn **Đã thanh toán** hoặc **Hủy khoản chi**. Có thể xử lý sau trong **Lịch sử**. Phân tích chỉ tính khoản đã xác nhận, theo tháng xác nhận ở múi giờ Việt Nam.
+
+Với QR do người nhận tạo và quét trong app bên ngoài, Sổ Chi dùng xác nhận thủ công. Callback của MoMo dành cho các lệnh thanh toán do đối tác tạo trước với mã đơn riêng.
+
+- [VietQR Bank Deeplink](https://www.vietqr.io/deeplink/bank-apps)
+- [MoMo One-Time Payments](https://developers.momo.vn/v3/docs/payment/api/wallet/onetime/)
+- [MB hướng dẫn QR Pay](https://www.mbbank.com.vn/tin-tuc/blog/thanh-toan-bang-ma-qr)
+
+## Chạy thử
+
+Yêu cầu Node.js 22.13 trở lên.
+
+```sh
+npm ci
+npm run dev
+```
+
+Mở http://localhost:4173. Chế độ dùng thử lưu dữ liệu riêng trong trình duyệt. Trong menu **Tài khoản**, chọn **Xóa giao dịch mẫu** để bắt đầu với lịch sử trống.
+
+## Chạy độc lập với Google và PostgreSQL
+
+1. Tạo cơ sở dữ liệu PostgreSQL và OAuth Client loại **Web application** trong Google Cloud.
+2. Sao chép `.env.example` thành `.env` và điền `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_ORIGIN` và `SESSION_SECRET`. Tạo khóa phiên riêng bằng `openssl rand -base64 48`. Với triển khai thật, `APP_ORIGIN` là địa chỉ HTTPS và nên dùng kết nối TLS tới PostgreSQL theo hướng dẫn của nhà cung cấp.
+3. Đăng ký chính xác URI chuyển hướng `<APP_ORIGIN>/auth/google/callback` trong OAuth Client. Nếu ứng dụng Google đang ở chế độ thử nghiệm, thêm tài khoản Google vào danh sách người dùng thử.
+4. Chạy:
+
+```sh
+npm ci
+npm run migrate
+npm start
+```
+
+Khi triển khai sau reverse proxy, cấu hình proxy phục vụ HTTPS và chuyển tiếp tới cổng của Node.js. Mỗi tài khoản có dữ liệu riêng, gắn với ID Google đã xác minh. Chế độ chạy độc lập từ chối khởi động khi thiếu thông tin xác thực hoặc khóa phiên.
+
+## Bản Sites
+
+Bản Sites sử dụng đăng nhập ChatGPT và D1. Mã Worker dùng chung API, giao diện và mô hình dữ liệu với bản Google/PostgreSQL. Hai môi trường có cơ sở dữ liệu và danh tính riêng. Chạy `npm run check` để kiểm tra cú pháp, `npm run build` để tạo gói Worker.
