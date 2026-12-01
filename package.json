@@ -8,7 +8,7 @@
     "start": "node --env-file-if-exists=.env server.mjs",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
     "build": "node scripts/build.mjs",
-    "check": "node --check public/app.js && node --check public/providers.js && node --check service.mjs && node --check server.mjs && node --check public/sw.js"
+    "check": "node --check public/so-chi-ui.js && node --check public/providers.js && node --check service.mjs && node --check server.mjs && node --check public/sw.js"
   },
   "dependencies": { "jose": "^6.1.0", "pg": "^8.16.0" }
 }

@@ -46,7 +46,7 @@ Khi triển khai sau reverse proxy, cấu hình proxy phục vụ HTTPS và chuy
 
 ## Triển khai trên Vercel
 
-1. Import repo và chọn thư mục chứa `vercel.json` làm **Root Directory**. Tệp này chọn preset **Node**, dùng `npm run check` làm **Build Command** và `public` làm **Output Directory**. Vercel đóng gói `server.mjs` để chạy khi có yêu cầu.
+1. Import repo và chọn thư mục chứa `vercel.json` làm **Root Directory**. Tệp này chọn preset **Node** và dùng `npm run check` làm **Build Command**. Trong Vercel, tắt **Override** ở **Output Directory** để Vercel nhận `server.mjs` từ thư mục gốc. Thư mục `public` chứa tài nguyên giao diện.
 2. Trong **Settings → Environment Variables**, thêm `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` và `APP_ORIGIN` cho môi trường cần deploy. Đặt `APP_ORIGIN` là URL HTTPS bạn dùng để truy cập Sổ Chi, ví dụ `https://so-chi.vercel.app`.
 3. Trong Google Cloud, thêm URL `<APP_ORIGIN>/auth/google/callback` vào **Authorized redirect URIs**. Nếu dùng Preview với tên miền riêng, cấu hình `APP_ORIGIN` và URI chuyển hướng tương ứng cho Preview.
 4. Chạy `npm run migrate` một lần cho mỗi bản cập nhật có migration, từ máy có `DATABASE_URL` trỏ tới đúng cơ sở dữ liệu, rồi deploy hoặc redeploy trên Vercel.
