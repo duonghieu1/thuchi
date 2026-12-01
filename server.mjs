@@ -11,13 +11,17 @@ function option(flag) {
   const i=process.argv.indexOf(flag);
   return i===-1?undefined:process.argv[i+1];
 }
+const vercel=process.env.VERCEL==='1';
 const port=Number(option('--port') ?? process.env.PORT ?? 4173);
-const host=option('--host') ?? '127.0.0.1';
+const host=option('--host') ?? (vercel?undefined:'127.0.0.1');
 const origin=new URL(process.env.APP_ORIGIN || 'http://localhost:'+port).origin;
 const secure=origin.startsWith('https:');
 const appKey=process.env.GOOGLE_CLIENT_ID;
 const appSecret=process.env.GOOGLE_CLIENT_SECRET;
 const secret=process.env.SESSION_SECRET;
+if (!demo && vercel && !secure) {
+  throw new Error('Set APP_ORIGIN to the HTTPS URL of this Vercel deployment.');
+}
 if (!demo && (!appKey || !appSecret || !process.env.DATABASE_URL || !secret || secret.length<32)) {
   throw new Error('Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, DATABASE_URL and SESSION_SECRET (at least 32 characters).');
 }
@@ -133,4 +137,4 @@ createServer(async (req,res)=>{
   if(cookies.length) res.setHeader('set-cookie',cookies);
   if (response.body) Readable.fromWeb(response.body).pipe(res);
   else res.end();
-}).listen(port,host,()=>console.log(`Sổ Chi available on ${host}:${port}`));
+}).listen(port,host,()=>console.log(`Sổ Chi available on ${host ?? '0.0.0.0'}:${port}`));

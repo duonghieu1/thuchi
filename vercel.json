@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "node",
+  "buildCommand": "npm run check",
+  "outputDirectory": "public",
+  "functions": {
+    "server.mjs": {
+      "includeFiles": "public/**"
+    }
+  }
+}

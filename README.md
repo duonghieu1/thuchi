@@ -32,7 +32,7 @@ Mở http://localhost:4173. Chế độ dùng thử lưu dữ liệu riêng tron
 ## Chạy độc lập với Google và PostgreSQL
 
 1. Tạo cơ sở dữ liệu PostgreSQL và OAuth Client loại **Web application** trong Google Cloud.
-2. Sao chép `.env.example` thành `.env` và điền `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_ORIGIN` và `SESSION_SECRET`. Tạo khóa phiên riêng bằng `openssl rand -base64 48`. Với triển khai thật, `APP_ORIGIN` là địa chỉ HTTPS và nên dùng kết nối TLS tới PostgreSQL theo hướng dẫn của nhà cung cấp.
+2. Tạo tệp `.env` với `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_ORIGIN` và `SESSION_SECRET`. Tạo khóa phiên riêng bằng `openssl rand -base64 48`. Với triển khai thật, `APP_ORIGIN` là địa chỉ HTTPS và nên dùng kết nối TLS tới PostgreSQL theo hướng dẫn của nhà cung cấp.
 3. Đăng ký chính xác URI chuyển hướng `<APP_ORIGIN>/auth/google/callback` trong OAuth Client. Nếu ứng dụng Google đang ở chế độ thử nghiệm, thêm tài khoản Google vào danh sách người dùng thử.
 4. Chạy:
 
@@ -43,6 +43,13 @@ npm start
 ```
 
 Khi triển khai sau reverse proxy, cấu hình proxy phục vụ HTTPS và chuyển tiếp tới cổng của Node.js. Mỗi tài khoản có dữ liệu riêng, gắn với ID Google đã xác minh. Chế độ chạy độc lập từ chối khởi động khi thiếu thông tin xác thực hoặc khóa phiên.
+
+## Triển khai trên Vercel
+
+1. Import repo và chọn thư mục chứa `vercel.json` làm **Root Directory**. Tệp này chọn preset **Node**, dùng `npm run check` làm **Build Command** và `public` làm **Output Directory**. Vercel đóng gói `server.mjs` để chạy khi có yêu cầu.
+2. Trong **Settings → Environment Variables**, thêm `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` và `APP_ORIGIN` cho môi trường cần deploy. Đặt `APP_ORIGIN` là URL HTTPS bạn dùng để truy cập Sổ Chi, ví dụ `https://so-chi.vercel.app`.
+3. Trong Google Cloud, thêm URL `<APP_ORIGIN>/auth/google/callback` vào **Authorized redirect URIs**. Nếu dùng Preview với tên miền riêng, cấu hình `APP_ORIGIN` và URI chuyển hướng tương ứng cho Preview.
+4. Chạy `npm run migrate` một lần cho mỗi bản cập nhật có migration, từ máy có `DATABASE_URL` trỏ tới đúng cơ sở dữ liệu, rồi deploy hoặc redeploy trên Vercel.
 
 ## Bản Sites
 
