@@ -20,7 +20,7 @@ Với QR do người nhận tạo và quét trong app bên ngoài, Sổ Chi dùn
 
 ## Mã PIN bảo mật
 
-Sau khi đăng nhập, mở **Tài khoản → Thiết lập mã PIN**. Nhập mã 6 số, câu hỏi bảo mật và câu trả lời. Sổ Chi yêu cầu mã khi mở lại trang, sau 15 phút kể từ lần mở khóa, hoặc khi chọn **Khóa Sổ Chi**.
+Sau khi đăng nhập, tài khoản chưa có mã PIN phải nhập mã 6 số, câu hỏi bảo mật và câu trả lời trên màn hình **Thiết lập mã PIN** trước khi sử dụng Sổ Chi. Sau khi thiết lập, Sổ Chi yêu cầu mã khi mở lại trang, sau 15 phút kể từ lần mở khóa, hoặc khi chọn **Khóa Sổ Chi** trong **Tài khoản**.
 
 Nếu quên mã, chọn **Quên mã PIN?** ở màn hình khóa và trả lời câu hỏi để đặt mã mới. Đổi mã sẽ buộc các phiên khác nhập mã mới ở lần truy cập dữ liệu tiếp theo.
 

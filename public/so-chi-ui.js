@@ -92,7 +92,7 @@ function totals(key) {
 function avatar() { return `<span class="avatar">${state.user ? clean((state.user.name || state.user.email || 'S').trim().charAt(0).toUpperCase()):icon('user')}</span>`; }
 function brand(extra='') { return `<a class="brand ${extra}" href="#/home"><span class="brand-mark">${icon('wallet')}</span><strong>Sổ Chi</strong></a>`; }
 function render() {
-  if (state.pinLocked) return renderPinLock();
+  if (state.pinLocked || state.pinSetupRequired) return renderPinLock();
   const active=page();
   const pending=state.expenses.filter(e=>e.status==='pending');
   app.innerHTML=`<div class="shell">
@@ -212,10 +212,7 @@ function logoutControl() {
 }
 function accountDialog() {
   if (state.user) {
-    const security=state.pinEnabled
-      ?'<button type="button" class="secondary" data-pin-lock>Khóa Sổ Chi</button>'
-      :'<button type="button" class="secondary" data-pin-setup>Thiết lập mã PIN</button>';
-    showDialog('Tài khoản',`<p class="modal-copy"><strong>${clean(state.user.name)}</strong><br>${clean(state.user.email)}<br>Các khoản chi và danh mục được đồng bộ theo tài khoản này.</p><div class="modal-actions">${security}${logoutControl()}</div>`);
+    showDialog('Tài khoản',`<p class="modal-copy"><strong>${clean(state.user.name)}</strong><br>${clean(state.user.email)}<br>Các khoản chi và danh mục được đồng bộ theo tài khoản này.</p><div class="modal-actions"><button type="button" class="secondary" data-pin-lock>Khóa Sổ Chi</button>${logoutControl()}</div>`);
     return;
   }
   const login=state.mode==='sites'
@@ -229,32 +226,35 @@ function pinField(label,name,autocomplete) {
 function securityAnswerField() {
   return '<label class="field"><span>Câu trả lời bảo mật</span><input type="password" name="answer" minlength="4" maxlength="128" autocomplete="off" required></label>';
 }
-function pinSetupDialog() {
-  showDialog('Thiết lập mã PIN',`<form data-pin-form="setup">
-    <p class="modal-copy">Tạo mã PIN 6 số để khóa Sổ Chi. Chọn câu hỏi có câu trả lời khó đoán để đặt lại mã nếu quên.</p>
-    ${pinField('Mã PIN 6 số','pin','new-password')}
-    ${pinField('Nhập lại mã PIN','confirm','new-password')}
-    <label class="field"><span>Câu hỏi bảo mật của bạn</span><input name="question" minlength="8" maxlength="120" autocomplete="off" required></label>
-    ${securityAnswerField()}
-    <p class="form-error" role="alert"></p>
-    <div class="modal-actions"><button type="button" class="secondary" data-close>Hủy</button><button type="submit" class="primary">Bật mã PIN</button></div>
-  </form>`);
-  dialog.querySelector('[name="pin"]').focus();
-}
 function renderPinLock(recovering=false) {
-  const fields=recovering
-    ?`<p class="modal-copy">${clean(state.question)}</p>${securityAnswerField()}${pinField('Mã PIN mới','pin','new-password')}${pinField('Nhập lại mã PIN mới','confirm','new-password')}`
-    :pinField('Mã PIN 6 số','pin','current-password');
-  const toggle=recovering?'<button type="button" class="text-button" data-pin-back>Quay lại mở khóa</button>'
-    :state.question?'<button type="button" class="text-button" data-pin-forgot>Quên mã PIN?</button>':'';
+  const setup=state.pinSetupRequired;
+  const action=setup?'setup':recovering?'reset':'unlock';
+  let title='Mở khóa Sổ Chi', button='Mở khóa', toggle='', fields;
+  if (setup) {
+    title='Thiết lập mã PIN';
+    button='Lưu mã PIN';
+    fields=`<p class="modal-copy">Tạo mã PIN 6 số và câu hỏi bảo mật để tiếp tục sử dụng Sổ Chi.</p>
+      ${pinField('Mã PIN 6 số','pin','new-password')}
+      ${pinField('Nhập lại mã PIN','confirm','new-password')}
+      <label class="field"><span>Câu hỏi bảo mật của bạn</span><input name="question" minlength="8" maxlength="120" autocomplete="off" required></label>
+      ${securityAnswerField()}`;
+  } else if (recovering) {
+    title='Đặt lại mã PIN';
+    button='Lưu mã PIN mới';
+    fields=`<p class="modal-copy">${clean(state.question)}</p>${securityAnswerField()}${pinField('Mã PIN mới','pin','new-password')}${pinField('Nhập lại mã PIN mới','confirm','new-password')}`;
+    toggle='<button type="button" class="text-button" data-pin-back>Quay lại mở khóa</button>';
+  } else {
+    fields=pinField('Mã PIN 6 số','pin','current-password');
+    if (state.question) toggle='<button type="button" class="text-button" data-pin-forgot>Quên mã PIN?</button>';
+  }
   app.innerHTML=`<main class="pin-screen" id="main" tabindex="-1">
     <section class="card form-card pin-card" aria-labelledby="pin-title">
       ${brand()}
-      <h1 id="pin-title">${recovering?'Đặt lại mã PIN':'Mở khóa Sổ Chi'}</h1>
-      <form data-pin-form="${recovering?'reset':'unlock'}">
+      <h1 id="pin-title">${title}</h1>
+      <form data-pin-form="${action}">
         ${fields}
         <p class="form-error" role="alert"></p>
-        <button type="submit" class="primary wide">${recovering?'Lưu mã PIN mới':'Mở khóa'}</button>
+        <button type="submit" class="primary wide">${button}</button>
       </form>
       <div class="modal-actions">${toggle}${logoutControl()}</div>
     </section>
@@ -289,7 +289,7 @@ function confirmDelete(expense) {
     </div>`);
   dialog.querySelector('[autofocus]').focus();
 }
-function canWrite() { return state.mode==='demo'||Boolean(state.user); }
+function canWrite() { return state.mode==='demo'||Boolean(state.user && !state.pinSetupRequired && !state.pinLocked); }
 async function request(path,method='GET',data) {
   const version=stateVersion;
   const headers={};
@@ -299,6 +299,7 @@ async function request(path,method='GET',data) {
   const payload=await response.json().catch(()=>({}));
   if (version!==stateVersion) throw new Error('Phiên làm việc đã thay đổi.');
   if (payload.code==='pin_locked') void lockAccount();
+  if (payload.code==='pin_setup_required') void lockAccount({setupRequired:true});
   if (!response.ok) throw new Error(payload.error || 'Không thể kết nối. Vui lòng thử lại.');
   return payload;
 }
@@ -309,7 +310,7 @@ function setState(result) {
 }
 async function loadAccountState() {
   const initial=await request('/api/state');
-  if (initial.pinLocked || !initial.user) clearUnlock();
+  if (initial.pinLocked || initial.pinSetupRequired || !initial.user) clearUnlock();
   setState(initial.mode==='demo'?readDemo():initial);
   render();
 }
@@ -318,13 +319,13 @@ function clearUnlock() {
   unlockExpiresAt=0;
   clearTimeout(unlockTimer);
 }
-async function lockAccount(revoke=false) {
+async function lockAccount({revoke=false,setupRequired=false}={}) {
   if (revoke && unlockToken) void request('/api/security/lock','POST',{}).catch(()=>{});
   stateVersion++;
   clearUnlock();
   if (dialog.open) dialog.close();
   dialog.innerHTML='';
-  setState({mode:state.mode,user:state.user,pinEnabled:true,pinLocked:true,question:state.question});
+  setState({mode:state.mode,user:state.user,pinSetupRequired:setupRequired,pinLocked:!setupRequired,question:state.question});
   render();
   try {
     await loadAccountState();
@@ -347,7 +348,6 @@ async function submitPin(form) {
   if (action!=='unlock' && pin!==confirm) return formError(form,'Hai mã PIN chưa khớp.');
   savingPin=true;
   button.disabled=true;
-  if (action==='setup') dialog.setAttribute('aria-busy','true');
   form.querySelector('.form-error').textContent='';
   try {
     const result=await request(`/api/security/${action}`,'POST',{pin,question,answer});
@@ -366,7 +366,6 @@ async function submitPin(form) {
     if (action==='unlock') clearUnlock();
     formError(form,error);
   } finally {
-    if (action==='setup') dialog.removeAttribute('aria-busy');
     savingPin=false;
     button.disabled=false;
   }
@@ -497,10 +496,6 @@ app.addEventListener('submit',async event=>{
   finally { button.disabled=false; }
 });
 dialog.addEventListener('submit',async event=>{
-  if (event.target.dataset.pinForm==='setup') {
-    event.preventDefault();
-    return submitPin(event.target);
-  }
   if (event.target.id!=='category-form') return;
   event.preventDefault();
   const form=event.target;
@@ -524,16 +519,12 @@ dialog.addEventListener('submit',async event=>{
 dialog.addEventListener('cancel',event=>{
   if (dialog.getAttribute('aria-busy')==='true') event.preventDefault();
 });
-dialog.addEventListener('close',()=>{
-  dialog.querySelector('form[data-pin-form="setup"]')?.reset();
-});
 dialog.addEventListener('click',async event=>{
-  const action=event.target.closest('[data-close],[data-resolve],[data-open-provider],[data-clear-demo],[data-logout],[data-confirm-delete],[data-delete-expense],[data-pin-setup],[data-pin-lock]');
+  const action=event.target.closest('[data-close],[data-resolve],[data-open-provider],[data-clear-demo],[data-logout],[data-confirm-delete],[data-delete-expense],[data-pin-lock]');
   if(!action) return;
   if (dialog.getAttribute('aria-busy')==='true') return event.preventDefault();
   if('close' in action.dataset) return dialog.close();
-  if ('pinSetup' in action.dataset) return pinSetupDialog();
-  if ('pinLock' in action.dataset) return lockAccount(true);
+  if ('pinLock' in action.dataset) return lockAccount({revoke:true});
   if (action.dataset.confirmDelete) {
     const expense=state.expenses.find(e=>e.id===action.dataset.confirmDelete);
     if (expense) confirmDelete(expense);
@@ -590,7 +581,7 @@ function clearLaunch() {
   try { sessionStorage.removeItem('sochi.launch'); } catch {}
 }
 function returnToApp() {
-  if (state.pinLocked || !launching || dialog.getAttribute('aria-busy')==='true') return;
+  if (state.pinLocked || state.pinSetupRequired || !launching || dialog.getAttribute('aria-busy')==='true') return;
   const expense=state.expenses.find(e=>e.id===launching && e.status==='pending');
   clearLaunch();
   if (expense) paymentDialog(expense,true);

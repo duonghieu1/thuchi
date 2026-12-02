@@ -65,6 +65,7 @@ const toHex=bytes=>Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padS
 const randomHex=length=>toHex(crypto.getRandomValues(new Uint8Array(length)));
 const tokenHash=async token=>toHex(await crypto.subtle.digest('SHA-256',securityEncoder.encode(token)));
 const locked=()=>json({code:'pin_locked',error:'Nhập mã PIN để mở khóa Sổ Chi.'},423);
+const setupRequired=()=>json({code:'pin_setup_required',error:'Thiết lập mã PIN để sử dụng Sổ Chi.'},423);
 const securityChanged=()=>fail('Cài đặt bảo mật đã thay đổi. Vui lòng tải lại trang.',409);
 function securityText(value,min,max) {
   if (typeof value!=='string' || value.length>max) return '';
@@ -163,10 +164,11 @@ export async function api(request,{db,user,mode,origin,pinSecret=''}) {
   const security=user?(await db.all('SELECT * FROM account_security WHERE owner = ?',[user.id]))[0]:null;
   const unlockToken=request.headers.get('x-sochi-unlock');
   const securityRoute=pathname.startsWith('/api/security/');
-  const unlocked=!security || (!securityRoute && await hasUnlock(db,user.id,security,unlockToken));
+  const unlocked=security && !securityRoute && await hasUnlock(db,user.id,security,unlockToken);
   if (method==='GET' && pathname==='/api/state') {
     if (!user) return json({mode,user:null,expenses:[],categories:[],visibleProviders:defaultProviders});
     const profile={name:user.name,email:user.email};
+    if (!security) return json({mode,user:profile,pinSetupRequired:true});
     if (!unlocked) return json({mode,user:profile,pinEnabled:true,pinLocked:true,question:security.question});
     const [categories,rows,settings]=await Promise.all([
       db.all('SELECT id, name FROM categories WHERE owner = ? ORDER BY name_key',[user.id]),
@@ -174,13 +176,14 @@ export async function api(request,{db,user,mode,origin,pinSecret=''}) {
       db.all('SELECT visible_providers FROM payment_settings WHERE owner = ?',[user.id])
     ]);
     const visibleProviders=settings.length?JSON.parse(settings[0].visible_providers):defaultProviders;
-    return json({mode,user:profile,pinEnabled:Boolean(security),categories,expenses:rows.map(expense),visibleProviders});
+    return json({mode,user:profile,pinEnabled:true,categories,expenses:rows.map(expense),visibleProviders});
   }
   if (!user) return fail('Đăng nhập để lưu khoản chi.',401);
   if (!safeWrite(request,origin)) return fail('Yêu cầu không hợp lệ.',403);
   const body=await input(request);
   if (!body || typeof body!=='object' || Array.isArray(body)) return fail('Dữ liệu không hợp lệ.');
   if (method==='POST' && securityRoute) return securityWrite(pathname,body,{db,user,mode,pinSecret,security,unlockToken});
+  if (!security) return setupRequired();
   if (!unlocked) return locked();
   if (method==='PUT' && pathname==='/api/payment-settings') {
     const {visibleProviders}=body;
