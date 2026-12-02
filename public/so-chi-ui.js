@@ -144,7 +144,7 @@ function providerChoice(id,type,checked) {
 }
 function transactionList(rows,title,description) {
   if (!rows.length) return `<div class="empty"><span class="tile-icon">${icon('receipt')}</span><strong>${title}</strong>${description}</div>`;
-  const statuses={pending:'Chờ xác nhận',paid:'Đã thanh toán',cancelled:'Đã hủy'};
+  const statuses={pending:'Chờ xác nhận',paid:'Đã thanh toán'};
   return `<ul class="tx-list">${rows.map(e=>{const cat=categoryOf(e.category);return `<li class="tx-row">${tile(cat)}<div class="tx-main"><strong>${clean(e.note || cat.name)}</strong><small>${clean(cat.name)} · ${providers[e.provider].name} · ${dateText(e.createdAt)}</small></div><div class="tx-value"><strong>${vnd(e.amount)}</strong><small class="${e.status}">${statuses[e.status]}</small></div><button type="button" data-expense="${clean(e.id)}" aria-label="Chi tiết khoản chi ${clean(e.note || cat.name)}">${icon(e.status==='pending'?'half':'dots')}</button></li>`;}).join('')}</ul>`;
 }
 function months() {
@@ -154,20 +154,24 @@ function selectField(label,id,items,value) {
   return `<label>${label}<select data-filter="${id}">${items.map(([key,name])=>`<option value="${clean(key)}" ${key===value?'selected':''}>${clean(name)}</option>`).join('')}</select></label>`;
 }
 function analysis() {
+  const periods=months();
+  if (!periods.includes(filters.month)) filters.month=currentMonth();
   const {sum,breakdown}=totals(filters.month);
   let progress=0;
   const stops=breakdown.map(({cat,amount})=>{const start=progress;progress+=amount/sum*100;return `${cat.color} ${start}% ${Math.min(100,progress)}%`;});
   return heading('Phân tích chi tiêu','Xem tổng số tiền đã xác nhận theo từng danh mục.')+
-    `<div class="filters">${selectField('Kỳ chi tiêu','month',months().map(key=>[key,monthText(key)]),filters.month)}</div>
+    `<div class="filters">${selectField('Kỳ chi tiêu','month',periods.map(key=>[key,monthText(key)]),filters.month)}</div>
     <div class="inner-grid"><section class="card insight"><h2>Tổng chi theo danh mục</h2><p>${clean(monthText(filters.month))}</p>
     <div class="donut" ${stops.length?`style="--chart:conic-gradient(${stops.join(',')})"`:''}><div class="donut-center"><small>Tổng đã chi</small><strong>${vnd(sum)}</strong></div></div></section>
     <section class="card insight"><h2>Chi tiết danh mục</h2>${breakdown.length?`<ul class="breakdown">${breakdown.map(({cat,amount})=>{const pct=amount/sum*100;return `<li>${tile(cat)}<div><strong>${clean(cat.name)}</strong><div class="progress" aria-hidden="true"><i style="width:${pct}%;background:${cat.color}"></i></div></div><div><strong>${vnd(amount)}</strong><small>${money.format(Math.round(pct))}%</small></div></li>`;}).join('')}</ul>`:'<p>Chưa có khoản chi đã xác nhận trong kỳ này.</p>'}</section></div>`;
 }
 function history() {
+  const periods=months();
+  if (!periods.includes(filters.historyMonth)) filters.historyMonth='all';
   const rows=state.expenses.filter(e=>(filters.historyMonth==='all'||monthKey(e.createdAt)===filters.historyMonth)&&(filters.status==='all'||e.status===filters.status)&&(filters.category==='all'||e.category===filters.category));
   return heading('Lịch sử giao dịch','Xem lại các khoản đã ghi và xử lý khoản đang chờ.')+
-    `<div class="filters">${selectField('Tháng','historyMonth',[['all','Tất cả tháng'],...months().map(key=>[key,monthText(key)])],filters.historyMonth)}
-    ${selectField('Trạng thái','status',[['all','Tất cả'],['pending','Chờ xác nhận'],['paid','Đã thanh toán'],['cancelled','Đã hủy']],filters.status)}
+    `<div class="filters">${selectField('Tháng','historyMonth',[['all','Tất cả tháng'],...periods.map(key=>[key,monthText(key)])],filters.historyMonth)}
+    ${selectField('Trạng thái','status',[['all','Tất cả'],['pending','Chờ xác nhận'],['paid','Đã thanh toán']],filters.status)}
     ${selectField('Danh mục','category',[['all','Tất cả danh mục'],...categories().map(c=>[c.id,c.name])],filters.category)}</div>
     <section class="card history"><header class="section-head"><h2>${rows.length} giao dịch</h2></header>${transactionList(rows,'Không có giao dịch phù hợp','Bạn có thể đổi bộ lọc hoặc ghi một khoản chi mới.')}</section>`;
 }
@@ -211,16 +215,31 @@ function accountDialog() {
 function paymentDialog(expense, returnPrompt=false) {
   const provider=providers[expense.provider];
   const cat=categoryOf(expense.category);
-  const status={pending:'Chờ xác nhận',paid:'Đã thanh toán',cancelled:'Đã hủy'};
+  const id=clean(expense.id);
   showDialog(returnPrompt?'Bạn đã thanh toán chưa?':expense.status==='pending'?'Thanh toán với '+provider.name:'Chi tiết khoản chi',`
     <div class="payment-summary"><span>${clean(cat.name)} · ${provider.name}</span><strong>${vnd(expense.amount)}</strong></div>
     ${expense.note?`<p class="modal-copy">${clean(expense.note)}</p>`:''}
     ${expense.status==='pending'?`
       <p class="modal-copy">${returnPrompt?'Xác nhận sau khi thấy thanh toán thành công trong ứng dụng.':provider.guide+' Kiểm tra số tiền trong app rồi quay lại đây để xác nhận.'}</p>
-      ${!returnPrompt?`<a class="primary wide" data-open-provider="${clean(expense.id)}" href="${provider.link}" ${provider.newTab?'target="_blank" rel="noopener noreferrer"':''}>${icon('qr')} Mở ${provider.name} ${icon('up')}</a>${provider.fallback?`<div class="modal-links"><a class="text-button" href="${provider.fallback}" target="_blank" rel="noopener noreferrer">Không mở được? Xem trang chính thức</a></div>`:''}`:''}
-      <p class="form-error" role="alert"></p><div class="modal-actions"><button class="secondary" data-resolve="cancelled" data-id="${clean(expense.id)}">Hủy khoản chi</button><button class="primary" data-resolve="paid" data-id="${clean(expense.id)}">${icon('check')} Đã thanh toán</button></div>
-      <p class="form-foot">Đóng cửa sổ này để xác nhận sau trong Lịch sử.</p>`
-    :`<p class="modal-copy">${status[expense.status]} · Tạo ngày ${dateText(expense.createdAt)}${expense.resolvedAt?' · Cập nhật '+dateText(expense.resolvedAt):''}</p>`}`);
+      ${!returnPrompt?`<a class="primary wide" data-open-provider="${id}" href="${provider.link}" ${provider.newTab?'target="_blank" rel="noopener noreferrer"':''}>${icon('qr')} Mở ${provider.name} ${icon('up')}</a>${provider.fallback?`<div class="modal-links"><a class="text-button" href="${provider.fallback}" target="_blank" rel="noopener noreferrer">Không mở được? Xem trang chính thức</a></div>`:''}`:''}`
+    :`<p class="modal-copy">Đã thanh toán · Tạo ngày ${dateText(expense.createdAt)}${expense.resolvedAt?' · Cập nhật '+dateText(expense.resolvedAt):''}</p>`}
+    <p class="form-error" role="alert"></p>
+    <div class="modal-actions">
+      ${expense.status==='pending'?`<button class="secondary" data-resolve="cancelled" data-id="${id}">Hủy khoản chi</button><button class="primary" data-resolve="paid" data-id="${id}">${icon('check')} Đã thanh toán</button>`:''}
+      <button type="button" class="danger" data-confirm-delete="${id}">Xóa giao dịch</button>
+    </div>
+    ${expense.status==='pending'?'<p class="form-foot">Đóng cửa sổ này để xác nhận sau trong Lịch sử.</p>':''}`);
+}
+function confirmDelete(expense) {
+  showDialog('Xóa giao dịch?',`
+    <div class="payment-summary"><span>${clean(expense.note || categoryOf(expense.category).name)}</span><strong>${vnd(expense.amount)}</strong></div>
+    <p class="modal-copy">Giao dịch sẽ bị xóa vĩnh viễn khỏi Sổ Chi.${expense.status==='paid'?' Tổng chi sẽ được cập nhật.':''}</p>
+    <p class="form-error" role="alert"></p>
+    <div class="modal-actions">
+      <button type="button" class="secondary" data-close autofocus>Giữ giao dịch</button>
+      <button type="button" class="danger" data-delete-expense data-id="${clean(expense.id)}">Xóa giao dịch</button>
+    </div>`);
+  dialog.querySelector('[autofocus]').focus();
 }
 function canWrite() { return state.mode==='demo'||Boolean(state.user); }
 async function request(path,method='GET',data) {
@@ -231,9 +250,9 @@ async function request(path,method='GET',data) {
 }
 function setState(result) {
   state=result;
+  state.expenses=state.expenses.filter(e=>e.status!=='cancelled');
   const saved=result.visibleProviders;
   setVisibleProviders(Array.isArray(saved)?providerIds.filter(id=>saved.includes(id)):defaultProviders);
-  if (!months().includes(filters.month)) filters.month=currentMonth();
 }
 function setVisibleProviders(choices) {
   state.visibleProviders=choices;
@@ -324,11 +343,13 @@ app.addEventListener('submit',async event=>{
       demoSave();
     } else {
       expense=(await request('/api/expenses','POST',data)).expense;
-      state.expenses=[expense,...state.expenses.filter(e=>e.id!==expense.id)];
+      const otherExpenses=state.expenses.filter(e=>e.id!==expense.id);
+      state.expenses=expense.status==='cancelled'?otherExpenses:[expense,...otherExpenses];
     }
     Object.assign(draft,{amount:'',note:'',id:null});
     render();
-    paymentDialog(expense);
+    if (expense.status==='cancelled') notify('Khoản chi đã được hủy.');
+    else paymentDialog(expense);
   } catch(error) { formError(form,error); }
   finally { button.disabled=false; }
 });
@@ -353,10 +374,19 @@ dialog.addEventListener('submit',async event=>{
   } catch(error) { formError(form,error); }
   finally { button.disabled=false; }
 });
+dialog.addEventListener('cancel',event=>{
+  if (dialog.getAttribute('aria-busy')==='true') event.preventDefault();
+});
 dialog.addEventListener('click',async event=>{
-  const action=event.target.closest('[data-close],[data-resolve],[data-open-provider],[data-clear-demo],[data-logout]');
+  const action=event.target.closest('[data-close],[data-resolve],[data-open-provider],[data-clear-demo],[data-logout],[data-confirm-delete],[data-delete-expense]');
   if(!action) return;
+  if (dialog.getAttribute('aria-busy')==='true') return event.preventDefault();
   if('close' in action.dataset) return dialog.close();
+  if (action.dataset.confirmDelete) {
+    const expense=state.expenses.find(e=>e.id===action.dataset.confirmDelete);
+    if (expense) confirmDelete(expense);
+    return;
+  }
   if(action.dataset.openProvider) {
     launching=action.dataset.openProvider;
     try { sessionStorage.setItem('sochi.launch',launching); } catch {}
@@ -374,18 +404,36 @@ dialog.addEventListener('click',async event=>{
     return;
   }
   const {resolve,id}=action.dataset;
-  if(!resolve||action.disabled) return;
-  dialog.querySelectorAll('button[data-resolve]').forEach(btn=>btn.disabled=true);
+  const deleting='deleteExpense' in action.dataset;
+  if ((!resolve && !deleting) || action.disabled) return;
+  const buttons=dialog.querySelectorAll('button');
+  dialog.setAttribute('aria-busy','true');
+  buttons.forEach(button=>button.disabled=true);
   try {
-    const prior=state.expenses.find(e=>e.id===id);
-    const expense=state.mode==='demo'?{...prior,status:resolve,resolvedAt:new Date().toISOString()}:(await request(`/api/expenses/${encodeURIComponent(id)}`,'PATCH',{status:resolve})).expense;
-    state.expenses=state.expenses.map(e=>e.id===id?expense:e);
-    if(state.mode==='demo') demoSave();
-    if(launching===id) clearLaunch();
-    dialog.close();render();notify(resolve==='paid'?'Đã xác nhận khoản chi.':'Đã hủy khoản chi.');
+    const path=`/api/expenses/${encodeURIComponent(id)}`;
+    const demo=state.mode==='demo';
+    let expense;
+    if (deleting) {
+      if (!demo) await request(path,'DELETE',{});
+    } else {
+      const prior=state.expenses.find(e=>e.id===id);
+      expense=demo?{...prior,status:resolve,resolvedAt:new Date().toISOString()}:(await request(path,'PATCH',{status:resolve})).expense;
+    }
+    const removed=deleting || expense.status==='cancelled';
+    const expenses=removed?state.expenses.filter(e=>e.id!==id):state.expenses.map(e=>e.id===id?expense:e);
+    if (demo) demoSave({...state,expenses});
+    state.expenses=expenses;
+    if (launching===id) clearLaunch();
+    dialog.close();
+    render();
+    if (removed) app.querySelector('#main').focus({preventScroll:true});
+    notify(deleting?'Đã xóa giao dịch.':removed?'Đã hủy khoản chi.':'Đã xác nhận khoản chi.');
   } catch(error) {
     formError(dialog,error);
-    dialog.querySelectorAll('button[data-resolve]').forEach(btn=>btn.disabled=false);
+  } finally {
+    dialog.removeAttribute('aria-busy');
+    buttons.forEach(button=>button.disabled=false);
+    if (dialog.open) action.focus();
   }
 });
 function clearLaunch() {
@@ -393,7 +441,7 @@ function clearLaunch() {
   try { sessionStorage.removeItem('sochi.launch'); } catch {}
 }
 function returnToApp() {
-  if (!launching) return;
+  if (!launching || dialog.getAttribute('aria-busy')==='true') return;
   const expense=state.expenses.find(e=>e.id===launching && e.status==='pending');
   clearLaunch();
   if (expense) paymentDialog(expense,true);

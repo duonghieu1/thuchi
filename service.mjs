@@ -62,7 +62,7 @@ export async function api(request,{db,user,mode,origin}) {
     if (!user) return json({mode,user:null,expenses:[],categories:[],visibleProviders:defaultProviders});
     const [categories,rows,settings]=await Promise.all([
       db.all('SELECT id, name FROM categories WHERE owner = ? ORDER BY name_key',[user.id]),
-      db.all(`SELECT ${fields} FROM expenses WHERE owner = ? ORDER BY created_at DESC, id DESC`,[user.id]),
+      db.all(`SELECT ${fields} FROM expenses WHERE owner = ? AND status <> 'cancelled' ORDER BY created_at DESC, id DESC`,[user.id]),
       db.all('SELECT visible_providers FROM payment_settings WHERE owner = ?',[user.id])
     ]);
     const visibleProviders=settings.length?JSON.parse(settings[0].visible_providers):defaultProviders;
@@ -117,6 +117,10 @@ export async function api(request,{db,user,mode,origin}) {
     return json({expense:expense(row)},rows.length?201:200);
   }
   const match=/^\/api\/expenses\/([^/]+)$/.exec(pathname);
+  if (method==='DELETE' && match && idPattern.test(match[1])) {
+    await db.all('DELETE FROM expenses WHERE owner = ? AND id = ?',[user.id,match[1]]);
+    return json({ok:true});
+  }
   if (method==='PATCH' && match && idPattern.test(match[1])) {
     const {status}=body;
     if (!['paid','cancelled'].includes(status)) return fail('Trạng thái không hợp lệ.');
