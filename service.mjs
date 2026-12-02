@@ -55,23 +55,133 @@ async function input(request) {
     return JSON.parse(content+decoder.decode());
   } catch { return null; }
 }
-export async function api(request,{db,user,mode,origin}) {
+const pinPattern=/^\d{6}$/;
+const unlockTokenPattern=/^[a-f0-9]{64}$/;
+const nowSeconds=()=>Math.floor(Date.now()/1000);
+const securityWindow=15*60;
+const attemptLimit=5;
+const securityEncoder=new TextEncoder();
+const toHex=bytes=>Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');
+const randomHex=length=>toHex(crypto.getRandomValues(new Uint8Array(length)));
+const tokenHash=async token=>toHex(await crypto.subtle.digest('SHA-256',securityEncoder.encode(token)));
+const locked=()=>json({code:'pin_locked',error:'Nhập mã PIN để mở khóa Sổ Chi.'},423);
+const securityChanged=()=>fail('Cài đặt bảo mật đã thay đổi. Vui lòng tải lại trang.',409);
+function securityText(value,min,max) {
+  if (typeof value!=='string' || value.length>max) return '';
+  const text=value.trim().normalize('NFC');
+  return text.length>=min && text.length<=max && !/[\u0000-\u001f\u007f]/.test(text)?text:'';
+}
+const normalizeAnswer=value=>securityText(value,4,128).toLocaleLowerCase('vi').replace(/\s+/g,' ');
+async function securityHash(value,salt,secret,mode) {
+  const material=await crypto.subtle.importKey('raw',securityEncoder.encode(JSON.stringify([value,secret])),'PBKDF2',false,['deriveBits']);
+  // Cloudflare Workers caps each PBKDF2 operation at 100,000 iterations.
+  return toHex(await crypto.subtle.deriveBits({
+    name:'PBKDF2',hash:'SHA-256',salt:securityEncoder.encode(salt),iterations:mode==='sites'?100000:600000
+  },material,256));
+}
+function equalHash(left,right) {
+  let diff=0;
+  for (let i=0;i<64;i++) diff|=left.charCodeAt(i)^right.charCodeAt(i);
+  return diff===0;
+}
+async function hasUnlock(db,owner,security,token) {
+  if (!unlockTokenPattern.test(token || '')) return false;
+  return (await db.all(
+    'SELECT owner FROM pin_sessions WHERE owner = ? AND token_hash = ? AND pin_salt = ? AND expires_at > ?',
+    [owner,await tokenHash(token),security.pin_salt,nowSeconds()]
+  )).length>0;
+}
+async function securityWrite(path,body,{db,user,mode,pinSecret,security,unlockToken}) {
+  const owner=user.id;
+  const {pin}=body;
+  const validPin=typeof pin==='string' && pin.length===6 && pinPattern.test(pin);
+  const answer=normalizeAnswer(body.answer);
+  if (path==='/api/security/setup') {
+    if (security) return fail('Tài khoản đã có mã PIN.',409);
+    const question=securityText(body.question,8,120);
+    if (!validPin || !question || !answer) return fail('Nhập mã PIN 6 số, câu hỏi và câu trả lời hợp lệ.');
+    const pinSalt=randomHex(16), answerSalt=randomHex(16);
+    const [pinHash,answerHash]=await Promise.all([
+      securityHash(pin,pinSalt,pinSecret,mode),securityHash(answer,answerSalt,pinSecret,mode)
+    ]);
+    const rows=await db.all(
+      'INSERT INTO account_security (owner,question,pin_salt,pin_hash,answer_salt,answer_hash) VALUES (?,?,?,?,?,?) ON CONFLICT (owner) DO NOTHING RETURNING owner',
+      [owner,question,pinSalt,pinHash,answerSalt,answerHash]
+    );
+    return rows.length?json({ok:true},201):securityChanged();
+  }
+  if (!security) return fail('Tài khoản chưa có mã PIN.',404);
+  if (path==='/api/security/lock') {
+    if (unlockTokenPattern.test(unlockToken || '')) {
+      await db.all('DELETE FROM pin_sessions WHERE owner = ? AND token_hash = ? RETURNING owner',[owner,await tokenHash(unlockToken)]);
+    }
+    return json({ok:true});
+  }
+  const resetting=path==='/api/security/reset';
+  if (!resetting && path!=='/api/security/unlock') return fail('Không tìm thấy yêu cầu.',404);
+  if (!validPin) return fail('Mã PIN phải có đúng 6 chữ số.');
+  if (resetting && !answer) return fail('Nhập câu trả lời bảo mật hợp lệ.');
+  const attempt=resetting?'answer':'pin';
+  const now=nowSeconds();
+  // Reserve an attempt atomically before computing the hash, including simultaneous requests.
+  const attempts=await db.all(
+    `UPDATE account_security SET ${attempt}_attempts = CASE WHEN ${attempt}_retry_at <= ? THEN 1 ELSE ${attempt}_attempts + 1 END,
+      ${attempt}_retry_at = CASE WHEN ${attempt}_retry_at <= ? THEN ? ELSE ${attempt}_retry_at END
+      WHERE owner = ? AND pin_salt = ? AND (${attempt}_retry_at <= ? OR ${attempt}_attempts < ?) RETURNING owner`,
+    [now,now,now+securityWindow,owner,security.pin_salt,now,attemptLimit]
+  );
+  if (!attempts.length) return fail('Đã vượt giới hạn thử. Vui lòng thử lại sau tối đa 15 phút.',429);
+  const hash=await securityHash(resetting?answer:pin,security[attempt+'_salt'],pinSecret,mode);
+  if (!equalHash(hash,security[attempt+'_hash'])) {
+    return fail(resetting?'Câu trả lời bảo mật chưa đúng.':'Mã PIN chưa đúng.',403);
+  }
+  if (resetting) {
+    const salt=randomHex(16);
+    const changed=await db.all(
+      'UPDATE account_security SET pin_salt = ?, pin_hash = ?, pin_attempts = 0, pin_retry_at = 0, answer_attempts = 0, answer_retry_at = 0 WHERE owner = ? AND pin_salt = ? RETURNING owner',
+      [salt,await securityHash(pin,salt,pinSecret,mode),owner,security.pin_salt]
+    );
+    return changed.length?json({ok:true}):securityChanged();
+  }
+  const token=randomHex(32);
+  const expiresAt=nowSeconds()+securityWindow;
+  await db.all(
+    'DELETE FROM pin_sessions WHERE owner = ? AND expires_at <= ? RETURNING owner',
+    [owner,now]
+  );
+  const sessions=await db.all(
+    'INSERT INTO pin_sessions (owner,token_hash,pin_salt,expires_at) SELECT owner, ?, pin_salt, ? FROM account_security WHERE owner = ? AND pin_salt = ? RETURNING owner',
+    [await tokenHash(token),expiresAt,owner,security.pin_salt]
+  );
+  if (!sessions.length) return securityChanged();
+  await db.all('UPDATE account_security SET pin_attempts = 0, pin_retry_at = 0 WHERE owner = ? AND pin_salt = ? RETURNING owner',[owner,security.pin_salt]);
+  return json({token,expiresIn:securityWindow});
+}
+export async function api(request,{db,user,mode,origin,pinSecret=''}) {
   const {pathname}=new URL(request.url);
   const {method}=request;
+  const security=user?(await db.all('SELECT * FROM account_security WHERE owner = ?',[user.id]))[0]:null;
+  const unlockToken=request.headers.get('x-sochi-unlock');
+  const securityRoute=pathname.startsWith('/api/security/');
+  const unlocked=!security || (!securityRoute && await hasUnlock(db,user.id,security,unlockToken));
   if (method==='GET' && pathname==='/api/state') {
     if (!user) return json({mode,user:null,expenses:[],categories:[],visibleProviders:defaultProviders});
+    const profile={name:user.name,email:user.email};
+    if (!unlocked) return json({mode,user:profile,pinEnabled:true,pinLocked:true,question:security.question});
     const [categories,rows,settings]=await Promise.all([
       db.all('SELECT id, name FROM categories WHERE owner = ? ORDER BY name_key',[user.id]),
       db.all(`SELECT ${fields} FROM expenses WHERE owner = ? AND status <> 'cancelled' ORDER BY created_at DESC, id DESC`,[user.id]),
       db.all('SELECT visible_providers FROM payment_settings WHERE owner = ?',[user.id])
     ]);
     const visibleProviders=settings.length?JSON.parse(settings[0].visible_providers):defaultProviders;
-    return json({mode,user:{name:user.name,email:user.email},categories,expenses:rows.map(expense),visibleProviders});
+    return json({mode,user:profile,pinEnabled:Boolean(security),categories,expenses:rows.map(expense),visibleProviders});
   }
   if (!user) return fail('Đăng nhập để lưu khoản chi.',401);
   if (!safeWrite(request,origin)) return fail('Yêu cầu không hợp lệ.',403);
   const body=await input(request);
   if (!body || typeof body!=='object' || Array.isArray(body)) return fail('Dữ liệu không hợp lệ.');
+  if (method==='POST' && securityRoute) return securityWrite(pathname,body,{db,user,mode,pinSecret,security,unlockToken});
+  if (!unlocked) return locked();
   if (method==='PUT' && pathname==='/api/payment-settings') {
     const {visibleProviders}=body;
     if (!Array.isArray(visibleProviders) || visibleProviders.length>providerIds.length ||

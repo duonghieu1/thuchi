@@ -50,6 +50,11 @@ let filters = {month:currentMonth(),historyMonth:'all',status:'all',category:'al
 let toastTimer;
 let launching = false;
 let savingProviders = false;
+let unlockToken = '';
+let unlockExpiresAt = 0;
+let unlockTimer;
+let stateVersion = 0;
+let savingPin = false;
 
 function seed() {
   const today = dateText(Date.now()).split('/')[0];
@@ -87,6 +92,7 @@ function totals(key) {
 function avatar() { return `<span class="avatar">${state.user ? clean((state.user.name || state.user.email || 'S').trim().charAt(0).toUpperCase()):icon('user')}</span>`; }
 function brand(extra='') { return `<a class="brand ${extra}" href="#/home"><span class="brand-mark">${icon('wallet')}</span><strong>Sổ Chi</strong></a>`; }
 function render() {
+  if (state.pinLocked) return renderPinLock();
   const active=page();
   const pending=state.expenses.filter(e=>e.status==='pending');
   app.innerHTML=`<div class="shell">
@@ -199,18 +205,60 @@ function categoryDialog() {
   if (!canWrite()) return accountDialog();
   showDialog('Tạo danh mục',`<form id="category-form"><label class="field"><span>Tên danh mục</span><input name="name" maxlength="40" placeholder="Ví dụ: Chăm sóc thú cưng" required autofocus></label><p class="form-error" role="alert"></p><div class="modal-actions"><button class="secondary" type="button" data-close>Hủy</button><button class="primary" type="submit">Lưu danh mục</button></div></form>`);
 }
+function logoutControl() {
+  return state.mode==='sites'
+    ?'<a class="secondary" href="/signout-with-chatgpt?return_to=%2F" target="_top">Đăng xuất</a>'
+    :'<button type="button" class="secondary" data-logout>Đăng xuất</button>';
+}
 function accountDialog() {
   if (state.user) {
-    const logout=state.mode==='sites'
-      ?'<a class="secondary" href="/signout-with-chatgpt?return_to=%2F" target="_top">Đăng xuất</a>'
-      :'<button class="secondary" data-logout>Đăng xuất</button>';
-    showDialog('Tài khoản',`<p class="modal-copy"><strong>${clean(state.user.name)}</strong><br>${clean(state.user.email)}<br>Các khoản chi và danh mục được đồng bộ theo tài khoản này.</p><div class="modal-actions">${logout}</div>`);
+    const security=state.pinEnabled
+      ?'<button type="button" class="secondary" data-pin-lock>Khóa Sổ Chi</button>'
+      :'<button type="button" class="secondary" data-pin-setup>Thiết lập mã PIN</button>';
+    showDialog('Tài khoản',`<p class="modal-copy"><strong>${clean(state.user.name)}</strong><br>${clean(state.user.email)}<br>Các khoản chi và danh mục được đồng bộ theo tài khoản này.</p><div class="modal-actions">${security}${logoutControl()}</div>`);
     return;
   }
   const login=state.mode==='sites'
     ?'<a class="primary" href="/signin-with-chatgpt?return_to=%2F" target="_top">Đăng nhập bằng ChatGPT</a>'
     :state.mode==='google'?'<a class="primary" href="/auth/google" target="_top">Đăng nhập bằng Google</a>':'';
   showDialog('Tài khoản',`<p class="modal-copy">${state.mode==='demo'?'Bạn đang dùng dữ liệu mẫu. Các thay đổi trong chế độ dùng thử chỉ lưu trên trình duyệt này.':'Đăng nhập để lưu và xem khoản chi trên nhiều thiết bị.'}</p><div class="modal-actions">${login}${state.mode==='demo'?'<button class="secondary" data-clear-demo>Xóa giao dịch mẫu</button>':''}</div>`);
+}
+function pinField(label,name,autocomplete) {
+  return `<label class="field"><span>${label}</span><input type="password" name="${name}" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="${autocomplete}" required></label>`;
+}
+function securityAnswerField() {
+  return '<label class="field"><span>Câu trả lời bảo mật</span><input type="password" name="answer" minlength="4" maxlength="128" autocomplete="off" required></label>';
+}
+function pinSetupDialog() {
+  showDialog('Thiết lập mã PIN',`<form data-pin-form="setup">
+    <p class="modal-copy">Tạo mã PIN 6 số để khóa Sổ Chi. Chọn câu hỏi có câu trả lời khó đoán để đặt lại mã nếu quên.</p>
+    ${pinField('Mã PIN 6 số','pin','new-password')}
+    ${pinField('Nhập lại mã PIN','confirm','new-password')}
+    <label class="field"><span>Câu hỏi bảo mật của bạn</span><input name="question" minlength="8" maxlength="120" autocomplete="off" required></label>
+    ${securityAnswerField()}
+    <p class="form-error" role="alert"></p>
+    <div class="modal-actions"><button type="button" class="secondary" data-close>Hủy</button><button type="submit" class="primary">Bật mã PIN</button></div>
+  </form>`);
+  dialog.querySelector('[name="pin"]').focus();
+}
+function renderPinLock(recovering=false) {
+  const fields=recovering
+    ?`<p class="modal-copy">${clean(state.question)}</p>${securityAnswerField()}${pinField('Mã PIN mới','pin','new-password')}${pinField('Nhập lại mã PIN mới','confirm','new-password')}`
+    :pinField('Mã PIN 6 số','pin','current-password');
+  const toggle=recovering?'<button type="button" class="text-button" data-pin-back>Quay lại mở khóa</button>'
+    :state.question?'<button type="button" class="text-button" data-pin-forgot>Quên mã PIN?</button>':'';
+  app.innerHTML=`<main class="pin-screen" id="main" tabindex="-1">
+    <section class="card form-card pin-card" aria-labelledby="pin-title">
+      ${brand()}
+      <h1 id="pin-title">${recovering?'Đặt lại mã PIN':'Mở khóa Sổ Chi'}</h1>
+      <form data-pin-form="${recovering?'reset':'unlock'}">
+        ${fields}
+        <p class="form-error" role="alert"></p>
+        <button type="submit" class="primary wide">${recovering?'Lưu mã PIN mới':'Mở khóa'}</button>
+      </form>
+      <div class="modal-actions">${toggle}${logoutControl()}</div>
+    </section>
+  </main>`;
 }
 function paymentDialog(expense, returnPrompt=false) {
   const provider=providers[expense.provider];
@@ -243,16 +291,97 @@ function confirmDelete(expense) {
 }
 function canWrite() { return state.mode==='demo'||Boolean(state.user); }
 async function request(path,method='GET',data) {
-  const response=await fetch(path,{method,cache:'no-store',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});
+  const version=stateVersion;
+  const headers={};
+  if (data) headers['Content-Type']='application/json';
+  if (unlockToken) headers['X-Sochi-Unlock']=unlockToken;
+  const response=await fetch(path,{method,cache:'no-store',headers,body:data?JSON.stringify(data):undefined});
   const payload=await response.json().catch(()=>({}));
+  if (version!==stateVersion) throw new Error('Phiên làm việc đã thay đổi.');
+  if (payload.code==='pin_locked') void lockAccount();
   if (!response.ok) throw new Error(payload.error || 'Không thể kết nối. Vui lòng thử lại.');
   return payload;
 }
 function setState(result) {
-  state=result;
-  state.expenses=state.expenses.filter(e=>e.status!=='cancelled');
+  state={...result,expenses:(result.expenses || []).filter(e=>e.status!=='cancelled'),categories:result.categories || []};
   const saved=result.visibleProviders;
   setVisibleProviders(Array.isArray(saved)?providerIds.filter(id=>saved.includes(id)):defaultProviders);
+}
+async function loadAccountState() {
+  const initial=await request('/api/state');
+  if (initial.pinLocked || !initial.user) clearUnlock();
+  setState(initial.mode==='demo'?readDemo():initial);
+  render();
+}
+function clearUnlock() {
+  unlockToken='';
+  unlockExpiresAt=0;
+  clearTimeout(unlockTimer);
+}
+async function lockAccount(revoke=false) {
+  if (revoke && unlockToken) void request('/api/security/lock','POST',{}).catch(()=>{});
+  stateVersion++;
+  clearUnlock();
+  if (dialog.open) dialog.close();
+  dialog.innerHTML='';
+  setState({mode:state.mode,user:state.user,pinEnabled:true,pinLocked:true,question:state.question});
+  render();
+  try {
+    await loadAccountState();
+  } catch(error) {
+    notify(error.message);
+  }
+}
+function expireUnlock() {
+  if (unlockToken && Date.now()>=unlockExpiresAt) {
+    void lockAccount();
+    return true;
+  }
+  return false;
+}
+async function submitPin(form) {
+  const button=form.querySelector('button[type=submit]');
+  if (button.disabled || savingPin) return;
+  const action=form.dataset.pinForm;
+  const {pin,confirm,question,answer}=Object.fromEntries(new FormData(form));
+  if (action!=='unlock' && pin!==confirm) return formError(form,'Hai mã PIN chưa khớp.');
+  savingPin=true;
+  button.disabled=true;
+  if (action==='setup') dialog.setAttribute('aria-busy','true');
+  form.querySelector('.form-error').textContent='';
+  try {
+    const result=await request(`/api/security/${action}`,'POST',{pin,question,answer});
+    if (action==='unlock') {
+      unlockToken=result.token;
+      unlockExpiresAt=Date.now()+result.expiresIn*1000;
+      unlockTimer=setTimeout(()=>void lockAccount(),result.expiresIn*1000);
+      await loadAccountState();
+      if (state.pinLocked) notify('Sổ Chi đang khóa. Vui lòng nhập lại mã PIN.');
+      else returnToApp();
+    } else {
+      await lockAccount();
+      notify(action==='setup'?'Đã bật mã PIN.':'Đã đặt lại mã PIN.');
+    }
+  } catch(error) {
+    if (action==='unlock') clearUnlock();
+    formError(form,error);
+  } finally {
+    if (action==='setup') dialog.removeAttribute('aria-busy');
+    savingPin=false;
+    button.disabled=false;
+  }
+}
+async function logout(button) {
+  button.disabled=true;
+  try {
+    if (unlockToken) await request('/api/security/lock','POST',{}).catch(()=>{});
+    await request('/auth/logout','POST',{});
+    clearUnlock();
+    location.assign('/');
+  } catch(error) {
+    notify(error.message);
+    button.disabled=false;
+  }
 }
 function setVisibleProviders(choices) {
   state.visibleProviders=choices;
@@ -282,7 +411,10 @@ async function saveProviderSettings(form) {
     if (fieldset) fieldset.disabled=false;
   }
 }
-function formError(container,error) { container.querySelector('.form-error').textContent=error instanceof Error?error.message:String(error); }
+function formError(container,error) {
+  const message=container.querySelector('.form-error');
+  if (message) message.textContent=error instanceof Error?error.message:String(error);
+}
 function uuid() { return crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''); }
 app.addEventListener('input',event=>{
   if (event.target.form?.id!=='expense-form') return;
@@ -308,6 +440,13 @@ app.addEventListener('change',event=>{
 app.addEventListener('click',event=>{
   const trigger=event.target.closest('button');
   if (!trigger) return;
+  if ('logout' in trigger.dataset) return void logout(trigger);
+  if ('pinForgot' in trigger.dataset || 'pinBack' in trigger.dataset) {
+    if (savingPin) return;
+    renderPinLock('pinForgot' in trigger.dataset);
+    app.querySelector('[data-pin-form] input').focus();
+    return;
+  }
   if ('account' in trigger.dataset) accountDialog();
   if ('newCategory' in trigger.dataset) categoryDialog();
   if (trigger.dataset.expense) {
@@ -321,6 +460,10 @@ app.addEventListener('click',event=>{
   }
 });
 app.addEventListener('submit',async event=>{
+  if (event.target.dataset.pinForm) {
+    event.preventDefault();
+    return submitPin(event.target);
+  }
   if (event.target.id==='provider-settings-form') {
     event.preventDefault();
     return saveProviderSettings(event.target);
@@ -354,6 +497,10 @@ app.addEventListener('submit',async event=>{
   finally { button.disabled=false; }
 });
 dialog.addEventListener('submit',async event=>{
+  if (event.target.dataset.pinForm==='setup') {
+    event.preventDefault();
+    return submitPin(event.target);
+  }
   if (event.target.id!=='category-form') return;
   event.preventDefault();
   const form=event.target;
@@ -377,11 +524,16 @@ dialog.addEventListener('submit',async event=>{
 dialog.addEventListener('cancel',event=>{
   if (dialog.getAttribute('aria-busy')==='true') event.preventDefault();
 });
+dialog.addEventListener('close',()=>{
+  dialog.querySelector('form[data-pin-form="setup"]')?.reset();
+});
 dialog.addEventListener('click',async event=>{
-  const action=event.target.closest('[data-close],[data-resolve],[data-open-provider],[data-clear-demo],[data-logout],[data-confirm-delete],[data-delete-expense]');
+  const action=event.target.closest('[data-close],[data-resolve],[data-open-provider],[data-clear-demo],[data-logout],[data-confirm-delete],[data-delete-expense],[data-pin-setup],[data-pin-lock]');
   if(!action) return;
   if (dialog.getAttribute('aria-busy')==='true') return event.preventDefault();
   if('close' in action.dataset) return dialog.close();
+  if ('pinSetup' in action.dataset) return pinSetupDialog();
+  if ('pinLock' in action.dataset) return lockAccount(true);
   if (action.dataset.confirmDelete) {
     const expense=state.expenses.find(e=>e.id===action.dataset.confirmDelete);
     if (expense) confirmDelete(expense);
@@ -398,10 +550,7 @@ dialog.addEventListener('click',async event=>{
     return;
   }
   if('logout' in action.dataset) {
-    action.disabled=true;
-    try { await request('/auth/logout','POST',{});location.assign('/'); }
-    catch(error){notify(error.message);action.disabled=false;}
-    return;
+    return logout(action);
   }
   const {resolve,id}=action.dataset;
   const deleting='deleteExpense' in action.dataset;
@@ -441,22 +590,20 @@ function clearLaunch() {
   try { sessionStorage.removeItem('sochi.launch'); } catch {}
 }
 function returnToApp() {
-  if (!launching || dialog.getAttribute('aria-busy')==='true') return;
+  if (state.pinLocked || !launching || dialog.getAttribute('aria-busy')==='true') return;
   const expense=state.expenses.find(e=>e.id===launching && e.status==='pending');
   clearLaunch();
   if (expense) paymentDialog(expense,true);
 }
 document.addEventListener('visibilitychange',()=>{
-  if (document.hidden) return;
+  if (document.hidden || expireUnlock()) return;
   returnToApp();
 });
-window.addEventListener('pageshow',event=>{ if(event.persisted) returnToApp(); });
+window.addEventListener('pageshow',event=>{ if(event.persisted && !expireUnlock()) returnToApp(); });
 window.addEventListener('hashchange',()=>{render();app.querySelector('#main').focus({preventScroll:true});window.scrollTo(0,0);});
 async function init() {
   try {
-    const initial=await request('/api/state');
-    setState(initial.mode==='demo'?readDemo():initial);
-    render();
+    await loadAccountState();
     try { launching=sessionStorage.getItem('sochi.launch'); } catch {}
     returnToApp();
     if (new URLSearchParams(location.search).has('auth_error')) {

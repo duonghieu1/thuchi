@@ -7,7 +7,7 @@ export default {
       if (url.pathname.startsWith('/api/')) {
         const user=sitesIdentity(request);
         const db={all:async (sql,params)=>(await env.DB.prepare(sql).bind(...params).all()).results};
-        return await api(request,{db,user,mode:'sites',origin:url.origin});
+        return await api(request,{db,user,mode:'sites',origin:url.origin,pinSecret:env.PIN_SECRET});
       }
       const name=url.pathname==='/'?'index.html':url.pathname.slice(1);
       if (!['GET','HEAD'].includes(request.method) || !Object.hasOwn(files,name)) return new Response('Not found',{status:404});

@@ -101,7 +101,7 @@ async function route(request) {
   if (!demo && url.pathname.startsWith('/auth/')) return google(request,url);
   if (url.pathname.startsWith('/api/')) {
     const user=demo?null:await verified(request,sessionCookie,'session');
-    return api(request,{db,user,mode:demo?'demo':'google',origin});
+    return api(request,{db,user,mode:demo?'demo':'google',origin,pinSecret:process.env.PIN_SECRET || secret});
   }
   if (!['GET','HEAD'].includes(request.method)) return new Response('Not found',{status:404});
   const file=url.pathname==='/'?'index.html':url.pathname.slice(1);

@@ -18,6 +18,14 @@ Với QR do người nhận tạo và quét trong app bên ngoài, Sổ Chi dùn
 - [MB hướng dẫn QR Pay](https://www.mbbank.com.vn/tin-tuc/blog/thanh-toan-bang-ma-qr)
 - [Vietcombank hướng dẫn chuyển tiền bằng QR](https://portal.vietcombank.com.vn/content/personal/KhoAnh/20221130_HDSD%20VCB%20DIGIBANK/Tao%20ma%20va%20chuyen%20tien%20bang%20QR.pdf#page=1)
 
+## Mã PIN bảo mật
+
+Sau khi đăng nhập, mở **Tài khoản → Thiết lập mã PIN**. Nhập mã 6 số, câu hỏi bảo mật và câu trả lời. Sổ Chi yêu cầu mã khi mở lại trang, sau 15 phút kể từ lần mở khóa, hoặc khi chọn **Khóa Sổ Chi**.
+
+Nếu quên mã, chọn **Quên mã PIN?** ở màn hình khóa và trả lời câu hỏi để đặt mã mới. Đổi mã sẽ buộc các phiên khác nhập mã mới ở lần truy cập dữ liệu tiếp theo.
+
+Áp dụng migration mới trước khi triển khai. Bản Google dùng `PIN_SECRET` hoặc `SESSION_SECRET` để bảo vệ bản băm mã PIN và câu trả lời. Bản Sites có thể đặt `PIN_SECRET` làm secret của Worker trước khi bật tính năng. Giữ nguyên secret đã dùng để các mã PIN hiện có tiếp tục hoạt động.
+
 ## Chạy thử
 
 Yêu cầu Node.js 22.13 trở lên.
