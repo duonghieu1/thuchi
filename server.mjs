@@ -6,7 +6,8 @@ import pg from 'pg';
 import {SignJWT, createRemoteJWKSet, jwtVerify} from 'jose';
 import {api, asset, json, mime} from './service.mjs';
 
-const demo=process.argv.includes('--demo');
+const mode=process.env.AUTH_MODE==='dummy'?'dummy':process.argv.includes('--demo')?'demo':'google';
+const googleAuth=mode==='google';
 function option(flag) {
   const i=process.argv.indexOf(flag);
   return i===-1?undefined:process.argv[i+1];
@@ -19,17 +20,17 @@ const secure=origin.startsWith('https:');
 const appKey=process.env.GOOGLE_CLIENT_ID;
 const appSecret=process.env.GOOGLE_CLIENT_SECRET;
 const secret=process.env.SESSION_SECRET;
-if (!demo && vercel && !secure) {
+if (googleAuth && vercel && !secure) {
   throw new Error('Set APP_ORIGIN to the HTTPS URL of this Vercel deployment.');
 }
-if (!demo && (!appKey || !appSecret || !process.env.DATABASE_URL || !secret || secret.length<32)) {
+if (googleAuth && (!appKey || !appSecret || !process.env.DATABASE_URL || !secret || secret.length<32)) {
   throw new Error('Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, DATABASE_URL and SESSION_SECRET (at least 32 characters).');
 }
-if (!demo && !secure && !['localhost','127.0.0.1','[::1]'].includes(new URL(origin).hostname)) {
+if (googleAuth && !secure && !['localhost','127.0.0.1','[::1]'].includes(new URL(origin).hostname)) {
   throw new Error('APP_ORIGIN must use HTTPS outside local development.');
 }
 const key=new TextEncoder().encode(secret || '');
-const pool=demo?null:new pg.Pool({connectionString:process.env.DATABASE_URL});
+const pool=googleAuth?new pg.Pool({connectionString:process.env.DATABASE_URL}):null;
 pool?.on('error',error=>console.error('Sổ Chi database connection error',error.code || 'unknown'));
 const db={all:async (sql,params)=>{
   let i=0;
@@ -98,10 +99,10 @@ async function google(request,url) {
 }
 async function route(request) {
   const url=new URL(request.url);
-  if (!demo && url.pathname.startsWith('/auth/')) return google(request,url);
+  if (googleAuth && url.pathname.startsWith('/auth/')) return google(request,url);
   if (url.pathname.startsWith('/api/')) {
-    const user=demo?null:await verified(request,sessionCookie,'session');
-    return api(request,{db,user,mode:demo?'demo':'google',origin,pinSecret:process.env.PIN_SECRET || secret});
+    const user=googleAuth?await verified(request,sessionCookie,'session'):null;
+    return api(request,{db,user,mode,origin,pinSecret:process.env.PIN_SECRET || secret});
   }
   if (!['GET','HEAD'].includes(request.method)) return new Response('Not found',{status:404});
   const file=url.pathname==='/'?'index.html':url.pathname.slice(1);

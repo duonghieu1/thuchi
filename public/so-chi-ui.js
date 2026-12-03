@@ -1,4 +1,6 @@
 import {providers, providerIds, defaultProviders} from './providers.js';
+import {bankPaymentLink, readPaymentQr} from './qr-payment.js';
+import {readQrImage, startQrCamera} from './qr-scanner.js';
 
 const paths = {
   wallet:'<path d="M20 8V6a2 2 0 0 0-2-2H5a3 3 0 0 0 0 6h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a3 3 0 0 1-3-3V7"/><path d="M21 14h-5a1 1 0 0 0 0 2h5"/>',
@@ -43,7 +45,8 @@ const currentMonth = () => monthKey(Date.now());
 const monthText = key => { const [year,month] = key.split('-'); return `Tháng ${Number(month)}, ${year}`; };
 const vnd = amount => money.format(amount)+' ₫';
 const clean = value => String(value ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const storeKey = 'sochi.demo.v1';
+const localMode = mode => mode==='demo' || mode==='dummy';
+const localStoreKey = mode => `sochi.${mode}.v1`;
 const draft = {amount:'',category:'food',note:'',provider:defaultProviders[0],id:null};
 let state = {mode:'demo', user:null,categories:[],expenses:[],visibleProviders:defaultProviders};
 let filters = {month:currentMonth(),historyMonth:'all',status:'all',category:'all'};
@@ -55,6 +58,7 @@ let unlockExpiresAt = 0;
 let unlockTimer;
 let stateVersion = 0;
 let savingPin = false;
+let qrCamera;
 
 function seed() {
   const today = dateText(Date.now()).split('/')[0];
@@ -65,15 +69,24 @@ function seed() {
     [535000,'food','Đi chợ cuối tuần','momo',13],[269000,'heart','Nhà thuốc','mb',15],
     [356000,'shop','Sách và văn phòng phẩm','mb',17],[275000,'car','Vé xe','mb',18]
   ];
-  return {mode:'demo',user:null,categories:[],expenses:sample.map(([amount,category,note,provider,offset],i)=>{
+  return sample.map(([amount,category,note,provider,offset],i)=>{
     const at = `${currentMonth()}-${String(Math.max(1,Number(today)-offset)).padStart(2,'0')}T08:00:00+07:00`;
     return {id:'sample-'+i,amount,category,note,provider,status:'paid',createdAt:new Date(at).toISOString(),resolvedAt:new Date(at).toISOString()};
-  })};
+  });
 }
-function readDemo() {
-  try { return JSON.parse(localStorage.getItem(storeKey)) || seed(); } catch { return seed(); }
+function readLocalState(initial) {
+  let saved;
+  try { saved=JSON.parse(localStorage.getItem(localStoreKey(initial.mode))); } catch {}
+  return {
+    ...initial,
+    expenses:saved?.expenses ?? (initial.mode==='demo'?seed():initial.expenses),
+    categories:saved?.categories ?? initial.categories,
+    visibleProviders:saved?.visibleProviders ?? initial.visibleProviders
+  };
 }
-function demoSave(nextState=state) { localStorage.setItem(storeKey,JSON.stringify(nextState)); }
+function saveLocalState({mode,expenses,categories,visibleProviders}=state) {
+  localStorage.setItem(localStoreKey(mode),JSON.stringify({expenses,categories,visibleProviders}));
+}
 function categories() {
   return [...base,...state.categories.map(c=>({...c,color:'#729d65',bg:'#eef4e9',ink:'#416740',glyph:'tags'}))];
 }
@@ -95,14 +108,15 @@ function render() {
   if (state.pinLocked || state.pinSetupRequired) return renderPinLock();
   const active=page();
   const pending=state.expenses.filter(e=>e.status==='pending');
+  const localBadge=state.mode==='dummy'?'Tài khoản ảo':state.mode==='demo'?'Dữ liệu dùng thử':'';
   app.innerHTML=`<div class="shell">
     <aside class="sidebar">
       ${brand()}<p class="nav-title">Quản lý chi tiêu</p>
       <nav class="nav" aria-label="Điều hướng chính">${Object.entries(pages).map(([id,[label,glyph]])=>`<a href="#/${id}" aria-label="${label}" ${id===active?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span></a>`).join('')}</nav>
-      <div class="sidebar-foot"><button class="account" data-account aria-label="Tài khoản">${avatar()}<span class="account-text"><strong>${clean(state.user?.name || 'Tài khoản')}</strong><small>${state.user?'Đã đăng nhập':state.mode==='demo'?'Chế độ dùng thử':'Đăng nhập để đồng bộ'}</small></span>${icon('half')}</button></div>
+      <div class="sidebar-foot"><button class="account" data-account aria-label="Tài khoản">${avatar()}<span class="account-text"><strong>${clean(state.user?.name || 'Tài khoản')}</strong><small>${state.mode==='dummy'?'Lưu trên trình duyệt':state.user?'Đã đăng nhập':state.mode==='demo'?'Chế độ dùng thử':'Đăng nhập để đồng bộ'}</small></span>${icon('half')}</button></div>
     </aside>
     <main class="main" id="main" tabindex="-1">
-      <header class="topbar">${brand('mobile-brand')}<span class="crumb">${pages[active][0]}</span><div class="top-actions">${state.mode==='demo'?'<span class="demo-badge">Dữ liệu dùng thử</span>':''}<span class="date-badge">${icon('calendar')}${clean(monthText(currentMonth()))}</span><button class="avatar mobile-account" data-account aria-label="Tài khoản">${state.user ? clean((state.user.name || 'S').charAt(0).toUpperCase()):icon('user')}</button></div></header>
+      <header class="topbar">${brand('mobile-brand')}<span class="crumb">${pages[active][0]}</span><div class="top-actions">${localBadge?`<span class="demo-badge">${localBadge}</span>`:''}<span class="date-badge">${icon('calendar')}${clean(monthText(currentMonth()))}</span><button class="avatar mobile-account" data-account aria-label="Tài khoản">${state.user ? clean((state.user.name || 'S').charAt(0).toUpperCase()):icon('user')}</button></div></header>
       ${active==='home'?home(pending):active==='analysis'?analysis():active==='history'?history():categoryPage()}
     </main></div>`;
 }
@@ -114,7 +128,7 @@ function home(pending) {
   const {rows,sum,breakdown}=totals(key);
   const bars=Array.from({length:7},(_,index)=>rows.filter(row=>Math.floor((Number(dateText(row.resolvedAt||row.createdAt).slice(0,2))-1)/5)===index).reduce((n,row)=>n+row.amount,0));
   const max=Math.max(1,...bars);
-  return heading('Tổng quan chi tiêu','Ghi chi tiêu hằng ngày và xem tiền của bạn đi đâu.')+
+  return heading('Tổng quan chi tiêu','Ghi chi tiêu hằng ngày và xem tiền của bạn đi đâu.',`<button type="button" class="primary" data-scan-qr>${icon('qr')} Quét QR</button>`)+
     (pending.length?`<div class="banner"><span>${pending.length} khoản chi đang chờ xác nhận</span><button class="text-button" data-expense="${clean(pending[0].id)}">Xem khoản chờ ${icon('half')}</button></div>`:'')+
     `<div class="dashboard">
     <div class="left">
@@ -198,9 +212,99 @@ function categoryPage() {
   </section>`;
 }
 function showDialog(title,body) {
+  stopQrCamera();
   dialog.innerHTML=`<header class="modal-title"><h2 id="dialog-title">${title}</h2><button class="close" type="button" data-close aria-label="Đóng">${icon('close')}</button></header>${body}`;
   if (!dialog.open) dialog.showModal();
+  else if (dialog.querySelector('#qr-reader, [data-qr-again]')) dialog.querySelector('[data-close]').focus();
 }
+function stopQrCamera() {
+  qrCamera?.abort();
+  qrCamera = undefined;
+}
+
+function qrDialog(message) {
+  showDialog('Quét QR thanh toán',`
+    <section id="qr-reader">
+      <p class="modal-copy" data-qr-status role="status">${message || 'Đưa mã QR thanh toán vào khung camera.'}</p>
+      <video class="qr-preview" muted playsinline aria-label="Hình ảnh từ camera"></video>
+      <div class="modal-actions">
+        <button type="button" class="primary" data-qr-camera>Bật camera</button>
+        <label class="secondary qr-file">Chọn ảnh QR<input type="file" accept="image/*" data-qr-image></label>
+      </div>
+    </section>`);
+  if (!message) void openQrCamera(dialog.querySelector('#qr-reader'));
+}
+
+function showQrResult(value) {
+  const qr = readPaymentQr(value);
+  if (!qr) return qrDialog('Mã QR này không hỗ trợ thanh toán trong Sổ Chi. Hãy thử mã khác.');
+  const rescan = `<button type="button" class="secondary" data-qr-again>${icon('qr')} Quét lại</button>`;
+  if (qr.type === 'momo') {
+    const link = qr.link || providers.momo.link;
+    showDialog('Thanh toán với MoMo',`
+      ${qr.amount?`<div class="payment-summary"><span>Số tiền</span><strong>${vnd(qr.amount)}</strong></div>`:''}
+      <p class="modal-copy">${qr.link?'Nếu MoMo chưa mở, bấm Mở MoMo để tiếp tục thanh toán.':'Trong MoMo, chọn Quét mã để tiếp tục với QR nhận tiền hoặc QR cửa hàng.'}</p>
+      <div class="modal-actions"><a class="primary" href="${clean(link)}">Mở MoMo ${icon('up')}</a>${rescan}</div>
+      <div class="modal-links"><a class="text-button" href="${providers.momo.fallback}" target="_blank" rel="noopener noreferrer">Tải MoMo</a></div>`);
+    location.assign(link);
+    return;
+  }
+
+  const bankApps = providerIds.filter(id => providers[id].newTab);
+  const preferred = state.visibleProviders.filter(id => bankApps.includes(id));
+  const choices = [...new Set([...preferred, ...bankApps])];
+  const initialApp = preferred.includes(draft.provider) ? draft.provider
+    : preferred.includes(qr.bankApp) ? qr.bankApp : preferred[0] || qr.bankApp || choices[0];
+  showDialog('Thanh toán VietQR',`
+    <dl class="qr-details">
+      <div><dt>Ngân hàng nhận</dt><dd>${qr.bankApp ? providers[qr.bankApp].name : qr.bin}</dd></div>
+      <div><dt>Số tài khoản</dt><dd>${clean(qr.account)}</dd></div>
+      ${qr.amount?`<div><dt>Số tiền</dt><dd>${vnd(qr.amount)}</dd></div>`:''}
+      ${qr.note?`<div><dt>Nội dung</dt><dd>${clean(qr.note)}</dd></div>`:''}
+    </dl>
+    <label class="field"><span>Ứng dụng của bạn</span><select id="qr-bank-app">${choices.map(id=>`<option value="${id}" ${id===initialApp?'selected':''}>${providers[id].name}</option>`).join('')}</select></label>
+    ${!qr.amount && qr.bankCode?'<label class="field"><span>Số tiền (VNĐ)</span><input id="qr-amount" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="Nhập số tiền"></label>':''}
+    <p class="modal-copy">${qr.bankCode?'Kiểm tra thông tin trong app trước khi xác nhận. Nếu app chưa tự điền, hãy quét lại mã trong app ngân hàng.':'Mở app ngân hàng và quét lại mã để lấy thông tin chuyển khoản.'}</p>
+    <div class="modal-actions"><a class="primary" id="qr-bank-link">Mở ứng dụng ${icon('up')}</a>${rescan}</div>`);
+  const bank = dialog.querySelector('#qr-bank-app');
+  const amountField = dialog.querySelector('#qr-amount');
+  const link = dialog.querySelector('#qr-bank-link');
+  function updateLink() {
+    const input = amountField?.value || '';
+    const amount = qr.amount || (/^\d{1,12}$/.test(input) ? Number(input) : null);
+    link.href = bankPaymentLink(qr, bank.value, amount, location.origin + '/');
+  }
+  bank.addEventListener('change', updateLink);
+  amountField?.addEventListener('input', updateLink);
+  updateLink();
+  location.assign(link.href);
+}
+
+async function openQrCamera(reader) {
+  stopQrCamera();
+  const camera = new AbortController();
+  qrCamera = camera;
+  const button = reader.querySelector('[data-qr-camera]');
+  const status = reader.querySelector('[data-qr-status]');
+  button.disabled = true;
+  status.textContent = 'Đưa mã QR thanh toán vào khung camera.';
+  const onError = message => {
+    if (camera.signal.aborted || !dialog.open) return;
+    stopQrCamera();
+    button.disabled = false;
+    status.textContent = message;
+  };
+  try {
+    await startQrCamera(reader.querySelector('video'), camera.signal, value => {
+      if (dialog.open && reader.isConnected) showQrResult(value);
+    }, () => onError('Không đọc được camera. Hãy thử lại hoặc chọn ảnh QR.'));
+  } catch (error) {
+    onError(error.name === 'NotAllowedError'
+      ? 'Hãy cho phép Sổ Chi dùng camera hoặc chọn ảnh QR.'
+      : error.name === 'Error' ? error.message : 'Không mở được camera. Bạn có thể chọn ảnh QR.');
+  }
+}
+
 function categoryDialog() {
   if (!canWrite()) return accountDialog();
   showDialog('Tạo danh mục',`<form id="category-form"><label class="field"><span>Tên danh mục</span><input name="name" maxlength="40" placeholder="Ví dụ: Chăm sóc thú cưng" required autofocus></label><p class="form-error" role="alert"></p><div class="modal-actions"><button class="secondary" type="button" data-close>Hủy</button><button class="primary" type="submit">Lưu danh mục</button></div></form>`);
@@ -211,6 +315,10 @@ function logoutControl() {
     :'<button type="button" class="secondary" data-logout>Đăng xuất</button>';
 }
 function accountDialog() {
+  if (state.mode==='dummy') {
+    showDialog('Tài khoản ảo',`<p class="modal-copy">${clean(state.user.email)}<br>Khoản chi, danh mục và cài đặt được lưu trên trình duyệt này.</p>`);
+    return;
+  }
   if (state.user) {
     showDialog('Tài khoản',`<p class="modal-copy"><strong>${clean(state.user.name)}</strong><br>${clean(state.user.email)}<br>Các khoản chi và danh mục được đồng bộ theo tài khoản này.</p><div class="modal-actions"><button type="button" class="secondary" data-pin-lock>Khóa Sổ Chi</button>${logoutControl()}</div>`);
     return;
@@ -289,7 +397,7 @@ function confirmDelete(expense) {
     </div>`);
   dialog.querySelector('[autofocus]').focus();
 }
-function canWrite() { return state.mode==='demo'||Boolean(state.user && !state.pinSetupRequired && !state.pinLocked); }
+function canWrite() { return localMode(state.mode)||Boolean(state.user && !state.pinSetupRequired && !state.pinLocked); }
 async function request(path,method='GET',data) {
   const version=stateVersion;
   const headers={};
@@ -310,8 +418,8 @@ function setState(result) {
 }
 async function loadAccountState() {
   const initial=await request('/api/state');
-  if (initial.pinLocked || initial.pinSetupRequired || !initial.user) clearUnlock();
-  setState(initial.mode==='demo'?readDemo():initial);
+  if (localMode(initial.mode) || initial.pinLocked || initial.pinSetupRequired || !initial.user) clearUnlock();
+  setState(localMode(initial.mode)?readLocalState(initial):initial);
   render();
 }
 function clearUnlock() {
@@ -323,6 +431,7 @@ async function lockAccount({revoke=false,setupRequired=false}={}) {
   if (revoke && unlockToken) void request('/api/security/lock','POST',{}).catch(()=>{});
   stateVersion++;
   clearUnlock();
+  stopQrCamera();
   if (dialog.open) dialog.close();
   dialog.innerHTML='';
   setState({mode:state.mode,user:state.user,pinSetupRequired:setupRequired,pinLocked:!setupRequired,question:state.question});
@@ -396,8 +505,8 @@ async function saveProviderSettings(form) {
   savingProviders=true;
   form.querySelector('fieldset').disabled=true;
   try {
-    const result=state.mode==='demo'?{visibleProviders}:await request('/api/payment-settings','PUT',{visibleProviders});
-    if (state.mode==='demo') demoSave({...state,visibleProviders});
+    const result=localMode(state.mode)?{visibleProviders}:await request('/api/payment-settings','PUT',{visibleProviders});
+    if (localMode(state.mode)) saveLocalState({...state,visibleProviders});
     setVisibleProviders(result.visibleProviders);
     const currentForm=app.querySelector('#provider-settings-form');
     if (currentForm!==form && ['home','categories'].includes(page())) render();
@@ -447,6 +556,7 @@ app.addEventListener('click',event=>{
     return;
   }
   if ('account' in trigger.dataset) accountDialog();
+  if ('scanQr' in trigger.dataset) qrDialog();
   if ('newCategory' in trigger.dataset) categoryDialog();
   if (trigger.dataset.expense) {
     const expense=state.expenses.find(e=>e.id===trigger.dataset.expense);
@@ -477,23 +587,32 @@ app.addEventListener('submit',async event=>{
   if (!Number.isSafeInteger(amount) || amount<1 || amount>999999999999) return formError(form,'Nhập số tiền từ 1 đến 999.999.999.999 ₫.');
   button.disabled=true;
   const data={id:draft.id ||= uuid(),amount,category:draft.category,note:draft.note.trim(),provider:draft.provider};
+  let expense;
   try {
-    let expense;
-    if (state.mode==='demo') {
+    if (localMode(state.mode)) {
       expense={...data,status:'pending',createdAt:new Date().toISOString(),resolvedAt:null};
-      state.expenses.unshift(expense);
-      demoSave();
+      const expenses=[expense,...state.expenses];
+      saveLocalState({...state,expenses});
+      state.expenses=expenses;
     } else {
       expense=(await request('/api/expenses','POST',data)).expense;
       const otherExpenses=state.expenses.filter(e=>e.id!==expense.id);
       state.expenses=expense.status==='cancelled'?otherExpenses:[expense,...otherExpenses];
     }
-    Object.assign(draft,{amount:'',note:'',id:null});
-    render();
-    if (expense.status==='cancelled') notify('Khoản chi đã được hủy.');
-    else paymentDialog(expense);
-  } catch(error) { formError(form,error); }
+  } catch(error) { return formError(form,error); }
   finally { button.disabled=false; }
+  Object.assign(draft,{amount:'',note:'',id:null});
+  render();
+  if (expense.status==='cancelled') return notify('Khoản chi đã được hủy.');
+  if (expense.status!=='pending') return paymentDialog(expense);
+
+  rememberLaunch(expense.id);
+  try {
+    location.assign(providers[expense.provider].link);
+  } catch {
+    clearLaunch();
+    paymentDialog(expense);
+  }
 });
 dialog.addEventListener('submit',async event=>{
   if (event.target.id!=='category-form') return;
@@ -506,9 +625,10 @@ dialog.addEventListener('submit',async event=>{
   if (button.disabled) return;
   button.disabled=true;
   try {
-    const cat=state.mode==='demo'?{id:uuid(),name}:(await request('/api/categories','POST',{name})).category;
-    state.categories.push(cat);
-    if (state.mode==='demo') demoSave();
+    const cat=localMode(state.mode)?{id:uuid(),name}:(await request('/api/categories','POST',{name})).category;
+    const nextCategories=[...state.categories,cat];
+    if (localMode(state.mode)) saveLocalState({...state,categories:nextCategories});
+    state.categories=nextCategories;
     if(page()==='home') { draft.category=cat.id; draft.id=null; }
     dialog.close();
     render();
@@ -519,25 +639,46 @@ dialog.addEventListener('submit',async event=>{
 dialog.addEventListener('cancel',event=>{
   if (dialog.getAttribute('aria-busy')==='true') event.preventDefault();
 });
+dialog.addEventListener('close',()=>{
+  if (!dialog.open) stopQrCamera();
+});
+dialog.addEventListener('change',async event=>{
+  const input = event.target;
+  if (!('qrImage' in input.dataset) || !input.files?.length) return;
+  const reader = input.closest('#qr-reader');
+  const button = reader.querySelector('[data-qr-camera]');
+  const status = reader.querySelector('[data-qr-status]');
+  stopQrCamera();
+  const file = input.files[0];
+  input.value = '';
+  input.disabled = button.disabled = true;
+  status.textContent = 'Đang đọc mã QR trong ảnh…';
+  try {
+    const value = await readQrImage(file);
+    if (dialog.open && reader.isConnected) showQrResult(value);
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    input.disabled = button.disabled = false;
+  }
+});
 dialog.addEventListener('click',async event=>{
-  const action=event.target.closest('[data-close],[data-resolve],[data-open-provider],[data-clear-demo],[data-logout],[data-confirm-delete],[data-delete-expense],[data-pin-lock]');
+  const action=event.target.closest('[data-close],[data-resolve],[data-open-provider],[data-clear-demo],[data-logout],[data-confirm-delete],[data-delete-expense],[data-pin-lock],[data-qr-camera],[data-qr-again]');
   if(!action) return;
   if (dialog.getAttribute('aria-busy')==='true') return event.preventDefault();
   if('close' in action.dataset) return dialog.close();
+  if ('qrCamera' in action.dataset) return openQrCamera(action.closest('#qr-reader'));
+  if ('qrAgain' in action.dataset) return qrDialog();
   if ('pinLock' in action.dataset) return lockAccount({revoke:true});
   if (action.dataset.confirmDelete) {
     const expense=state.expenses.find(e=>e.id===action.dataset.confirmDelete);
     if (expense) confirmDelete(expense);
     return;
   }
-  if(action.dataset.openProvider) {
-    launching=action.dataset.openProvider;
-    try { sessionStorage.setItem('sochi.launch',launching); } catch {}
-    return;
-  }
+  if (action.dataset.openProvider) return rememberLaunch(action.dataset.openProvider);
   if('clearDemo' in action.dataset) {
     state.expenses=state.expenses.filter(e=>!e.id.startsWith('sample-'));
-    demoSave();dialog.close();render();notify('Đã xóa các giao dịch mẫu.');
+    saveLocalState();dialog.close();render();notify('Đã xóa các giao dịch mẫu.');
     return;
   }
   if('logout' in action.dataset) {
@@ -551,17 +692,17 @@ dialog.addEventListener('click',async event=>{
   buttons.forEach(button=>button.disabled=true);
   try {
     const path=`/api/expenses/${encodeURIComponent(id)}`;
-    const demo=state.mode==='demo';
+    const local=localMode(state.mode);
     let expense;
     if (deleting) {
-      if (!demo) await request(path,'DELETE',{});
+      if (!local) await request(path,'DELETE',{});
     } else {
       const prior=state.expenses.find(e=>e.id===id);
-      expense=demo?{...prior,status:resolve,resolvedAt:new Date().toISOString()}:(await request(path,'PATCH',{status:resolve})).expense;
+      expense=local?{...prior,status:resolve,resolvedAt:new Date().toISOString()}:(await request(path,'PATCH',{status:resolve})).expense;
     }
     const removed=deleting || expense.status==='cancelled';
     const expenses=removed?state.expenses.filter(e=>e.id!==id):state.expenses.map(e=>e.id===id?expense:e);
-    if (demo) demoSave({...state,expenses});
+    if (local) saveLocalState({...state,expenses});
     state.expenses=expenses;
     if (launching===id) clearLaunch();
     dialog.close();
@@ -576,6 +717,10 @@ dialog.addEventListener('click',async event=>{
     if (dialog.open) action.focus();
   }
 });
+function rememberLaunch(id) {
+  launching=id;
+  try { sessionStorage.setItem('sochi.launch',id); } catch {}
+}
 function clearLaunch() {
   launching=false;
   try { sessionStorage.removeItem('sochi.launch'); } catch {}
@@ -587,6 +732,12 @@ function returnToApp() {
   if (expense) paymentDialog(expense,true);
 }
 document.addEventListener('visibilitychange',()=>{
+  if (document.hidden && qrCamera) {
+    stopQrCamera();
+    const reader = dialog.querySelector('#qr-reader');
+    reader.querySelector('[data-qr-camera]').disabled = false;
+    reader.querySelector('[data-qr-status]').textContent = 'Bật camera để tiếp tục hoặc chọn ảnh QR.';
+  }
   if (document.hidden || expireUnlock()) return;
   returnToApp();
 });
