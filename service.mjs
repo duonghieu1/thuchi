@@ -21,8 +21,9 @@ export function json(value,status=200) {
   return Response.json(value,{status,headers:{...baseHeaders,'cache-control':'private, no-store'}});
 }
 const fail = (error,status=400) => json({error},status);
+const validExpenseAmount = amount => Number.isSafeInteger(amount) && amount>=1 && amount<=999999999999;
 function expense(row) {
-  return {id:row.id,amount:Number(row.amount),category:row.category,note:row.note,provider:row.provider,
+  return {id:row.id,amount:row.amount===null?null:Number(row.amount),category:row.category,note:row.note,provider:row.provider,
     status:row.status,createdAt:row.created_at,resolvedAt:row.resolved_at};
 }
 export function sitesIdentity(request) {
@@ -217,7 +218,7 @@ export async function api(request,{db,user,mode,origin,pinSecret=''}) {
   }
   if (method==='POST' && pathname==='/api/expenses') {
     const {id,amount,category,provider,note}=body;
-    if (typeof id!=='string' || !idPattern.test(id) || !Number.isSafeInteger(amount) || amount<1 || amount>999999999999 ||
+    if (typeof id!=='string' || !idPattern.test(id) || (amount!==null && !validExpenseAmount(amount)) ||
         typeof category!=='string' || (!builtin.has(category) && !idPattern.test(category)) ||
         !providerIds.includes(provider) || typeof note!=='string' || note.length>140 || note.includes('\0')) {
       return fail('Kiểm tra số tiền, danh mục và thông tin thanh toán.');
@@ -230,7 +231,7 @@ export async function api(request,{db,user,mode,origin,pinSecret=''}) {
       [user.id,id,amount,category,note.trim(),provider,new Date().toISOString()]
     );
     const row=rows[0] || (await db.all(`SELECT ${fields} FROM expenses WHERE owner = ? AND id = ?`,[user.id,id]))[0];
-    if (!row || Number(row.amount)!==amount || row.category!==category || row.provider!==provider || row.note!==note.trim()) {
+    if (!row || expense(row).amount!==amount || row.category!==category || row.provider!==provider || row.note!==note.trim()) {
       return fail('Khoản chi trùng mã. Vui lòng nhập lại.',409);
     }
     return json({expense:expense(row)},rows.length?201:200);
@@ -241,17 +242,23 @@ export async function api(request,{db,user,mode,origin,pinSecret=''}) {
     return json({ok:true});
   }
   if (method==='PATCH' && match && idPattern.test(match[1])) {
-    const {status}=body;
+    const {status,amount}=body;
     if (!['paid','cancelled'].includes(status)) return fail('Trạng thái không hợp lệ.');
+    if (amount!==undefined && (status!=='paid' || !validExpenseAmount(amount))) return fail('Số tiền đã thanh toán không hợp lệ.');
     const id=match[1];
     const rows=await db.all(
-      `UPDATE expenses SET status = ?, resolved_at = ? WHERE owner = ? AND id = ? AND status = 'pending' RETURNING ${fields}`,
-      [status,new Date().toISOString(),user.id,id]
+      `UPDATE expenses SET status = ?, resolved_at = ?, amount = COALESCE(?, amount)
+        WHERE owner = ? AND id = ? AND status = 'pending' AND (? = 'cancelled' OR COALESCE(?, amount) IS NOT NULL) RETURNING ${fields}`,
+      [status,new Date().toISOString(),amount ?? null,user.id,id,status,amount ?? null]
     );
     const row=rows[0] || (await db.all(`SELECT ${fields} FROM expenses WHERE owner = ? AND id = ?`,[user.id,id]))[0];
     if (!row) return fail('Khoản chi không tồn tại.',404);
-    if (row.status!==status) return fail('Khoản chi đã được xử lý trên thiết bị khác. Tải lại để xem trạng thái.',409);
-    return json({expense:expense(row)});
+    const result=expense(row);
+    if (result.status==='pending') return fail('Nhập số tiền đã thanh toán.');
+    if (result.status!==status || (amount!==undefined && result.amount!==amount)) {
+      return fail('Khoản chi đã được xử lý trên thiết bị khác. Tải lại để xem trạng thái.',409);
+    }
+    return json({expense:result});
   }
   return fail('Không tìm thấy yêu cầu.',404);
 }

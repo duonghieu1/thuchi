@@ -1,5 +1,7 @@
 import {providers} from './providers.js';
 
+export const defaultTransferNote = 'Chuyen tien';
+
 // BINs from https://www.vietqr.io/api-bank. Recipient bank codes and payer app IDs can differ.
 const banks = {
   '970422':['mb','mb'], '970436':['vcb','vcb'], '970418':['bidv','bidv'],
@@ -41,15 +43,17 @@ function momoLink(value) {
   let url;
   try { url = new URL(value); } catch { return null; }
   if (url.username || url.password || url.port || url.hash) return null;
-  if (url.origin === 'https://payment.momo.vn' &&
-      /^\/(?:v2\/gateway\/(?:pay|app)|gateway\/pay|gw_payment\/(?:payment\/qr|s\/[\w-]+))$/.test(url.pathname)) {
-    return url.href;
+  if (url.origin === 'https://payment.momo.vn') {
+    const gateway = /^\/(?:v2\/gateway\/(?:pay|app)|gateway\/pay|gw_payment\/(?:payment\/qr|s\/[\w-]+))$/.test(url.pathname);
+    const shortLink = !url.search && /^\/[a-z0-9_-]{4,128}\/?$/i.test(url.pathname);
+    return gateway || shortLink ? url.href : null;
   }
   if (url.protocol !== 'momo:' || (url.hostname && url.hostname !== 'app') || url.pathname) return null;
   const {searchParams} = url;
   const sid = searchParams.get('sid') || '';
   if (searchParams.get('action') !== 'payWithApp' || !/^[\w+/=-]{1,512}$/.test(sid)) return null;
-  const params = new URLSearchParams({action:'payWithApp', isScanQR:'false', serviceType:'app', sid, v:'3.0'});
+  const viaQr = searchParams.get('isScanQR') === 'true' && searchParams.get('serviceType') === 'qr';
+  const params = new URLSearchParams({action:'payWithApp', isScanQR:String(viaQr), serviceType:viaQr?'qr':'app', sid, v:'3.0'});
   return `momo://app?${params}`;
 }
 
@@ -65,10 +69,11 @@ export function readPaymentQr(raw) {
   const rawAmount = data.get('54');
   if (rawAmount && !/^\d{1,12}(?:\.0{1,2})?$/.test(rawAmount)) return null;
   const amount = Number(rawAmount) || null;
+  const note = fields(data.get('62') || '').get('08') || '';
 
   for (const [id, template] of data) {
     if (id >= '26' && id <= '51' && fields(template).get('00')?.toLowerCase() === 'vn.momo') {
-      return {type:'momo', amount};
+      return {type:'momo', amount, note};
     }
   }
 
@@ -79,9 +84,8 @@ export function readPaymentQr(raw) {
     const account = recipient.get('01') || '';
     if (/^\d{6}$/.test(bin) && /^[a-z0-9]{1,25}$/i.test(account)) {
       // MoMo QR Nhận tiền uses its own BIN or a legacy BVBank wallet alias.
-      if (bin === '971025' || (bin === '970454' && /^99MM/i.test(account))) return {type:'momo', amount};
+      if (bin === '971025' || (bin === '970454' && /^99MM/i.test(account))) return {type:'momo', account, amount, note};
       const [bankCode, bankApp] = banks[bin] || [];
-      const note = fields(data.get('62') || '').get('08') || '';
       return {type:'bank', bin, bankCode, bankApp, account, amount, note};
     }
   }
@@ -97,7 +101,7 @@ export function bankPaymentLink(qr, app, amount, returnUrl) {
   const url = new URL(provider.link);
   url.searchParams.set('ba', `${qr.account}@${qr.bankCode}`);
   url.searchParams.set('am', String(amount));
-  url.searchParams.set('tn', qr.note);
+  url.searchParams.set('tn', qr.note || defaultTransferNote);
   url.searchParams.set('url', returnUrl);
   return url.href;
 }

@@ -4,7 +4,11 @@ Webapp tiếng Việt để ghi khoản chi, mở MoMo hoặc ứng dụng ngân
 
 ## Luồng thanh toán
 
-Chọn **Quét QR** trên màn hình Tổng quan để dùng camera trên HTTPS hoặc đọc mã từ ảnh. Sổ Chi tự mở MoMo khi nhận diện mã MoMo, hoặc mở app ngân hàng đã chọn cho mã VietQR. Liên kết thanh toán MoMo mở giao dịch, còn mã QR nhận tiền hoặc QR cửa hàng có thể cần dùng **Quét mã** trong MoMo. Các app ngân hàng hỗ trợ tự điền sẽ mở với thông tin chuyển khoản khi mã có sẵn số tiền. Nếu trình duyệt chặn mở tự động, dùng nút mở app trên màn hình kết quả. Camera và ảnh được xử lý trên thiết bị.
+Chọn **Quét QR** trên màn hình Tổng quan để dùng camera trên HTTPS hoặc đọc mã từ ảnh. Sổ Chi lưu khoản chi vào **Lịch sử** với trạng thái **Chờ xác nhận** trước khi mở MoMo hoặc ứng dụng ngân hàng. Khoản chi quét QR mặc định thuộc danh mục **Khác**.
+
+Liên kết thanh toán MoMo mở giao dịch, còn mã QR nhận tiền hoặc QR cửa hàng có thể cần dùng **Quét mã** trong MoMo. Với VietQR, app ngân hàng hỗ trợ tự điền sẽ nhận số tài khoản, số tiền và nội dung. VietQR thiếu số tiền sẽ yêu cầu nhập trước khi tạo liên kết chuyển khoản. Nếu mã không cung cấp số tiền và ứng dụng thanh toán cho nhập sau, khoản chờ vẫn được lưu. Khi quay lại Sổ Chi, nhập hoặc sửa **Số tiền thực trả**, rồi chọn **Đã thanh toán**. Các khoản chờ chưa được cộng vào tổng chi tiêu.
+
+Nếu mã thiếu nội dung, Sổ Chi dùng `Chuyen tien` cho liên kết VietQR. Nếu trình duyệt chặn mở tự động, dùng nút mở app trên màn hình khoản chi. Camera và ảnh được xử lý trên thiết bị.
 
 Để theo dõi khoản chi trong Sổ Chi, dùng luồng **Khoản chi mới**.
 
@@ -14,10 +18,10 @@ Chọn **Quét QR** trên màn hình Tổng quan để dùng camera trên HTTPS 
 
 Trong **Danh mục → Ứng dụng thanh toán**, chọn các ứng dụng bạn muốn thấy khi ghi khoản chi mới rồi bấm **Lưu lựa chọn**. Mặc định có MoMo, MBBank và VCB Digibank. Sổ Chi lưu lựa chọn theo tài khoản đã đăng nhập hoặc trong trình duyệt ở chế độ dùng thử.
 
-Với QR do người nhận tạo và quét trong app bên ngoài, Sổ Chi dùng xác nhận thủ công. Callback của MoMo dành cho các lệnh thanh toán do đối tác tạo trước với mã đơn riêng.
+Sau khi cập nhật, áp dụng migration mới để hỗ trợ khoản chờ chưa có số tiền. Sổ Chi ghi nhận số tiền theo xác nhận của bạn sau khi thanh toán bên ngoài.
 
 - [VietQR Bank Deeplink](https://www.vietqr.io/deeplink)
-- [MoMo One-Time Payments](https://developers.momo.vn/v3/docs/payment/api/wallet/onetime/)
+- [MoMo One-Time Payments](https://developers.momo.vn/v3/docs/payment/api/wallet/onetime/) và [link thanh toán cửa hàng](https://developers.momo.vn/v3/vi/docs/payment/guides/aio-payment-links/)
 - [MB hướng dẫn QR Pay](https://www.mbbank.com.vn/tin-tuc/blog/thanh-toan-bang-ma-qr)
 - [Vietcombank hướng dẫn chuyển tiền bằng QR](https://portal.vietcombank.com.vn/content/personal/KhoAnh/20221130_HDSD%20VCB%20DIGIBANK/Tao%20ma%20va%20chuyen%20tien%20bang%20QR.pdf#page=1)
 

@@ -1,5 +1,5 @@
 import {providers, providerIds, defaultProviders} from './providers.js';
-import {bankPaymentLink, readPaymentQr} from './qr-payment.js';
+import {bankPaymentLink, defaultTransferNote, readPaymentQr} from './qr-payment.js';
 import {readQrImage, startQrCamera} from './qr-scanner.js';
 
 const paths = {
@@ -43,7 +43,9 @@ const monthKey = date => new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'
 const dateText = date => new Intl.DateTimeFormat('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:tz}).format(new Date(date));
 const currentMonth = () => monthKey(Date.now());
 const monthText = key => { const [year,month] = key.split('-'); return `Tháng ${Number(month)}, ${year}`; };
-const vnd = amount => money.format(amount)+' ₫';
+const vnd = amount => amount===null?'Chưa nhập số tiền':money.format(amount)+' ₫';
+const validExpenseAmount = amount => Number.isSafeInteger(amount) && amount>=1 && amount<=999999999999;
+const amountError = 'Nhập số tiền từ 1 đến 999.999.999.999 ₫.';
 const clean = value => String(value ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const localMode = mode => mode==='demo' || mode==='dummy';
 const localStoreKey = mode => `sochi.${mode}.v1`;
@@ -235,49 +237,72 @@ function qrDialog(message) {
   if (!message) void openQrCamera(dialog.querySelector('#qr-reader'));
 }
 
+function qrDetails(qr, bankName) {
+  if (!bankName && !qr.account && !qr.amount && !qr.note) return '';
+  return `<dl class="qr-details">
+    ${bankName?`<div><dt>Ngân hàng nhận</dt><dd>${clean(bankName)}</dd></div>`:''}
+    ${qr.account?`<div><dt>Số tài khoản</dt><dd>${clean(qr.account)}</dd></div>`:''}
+    ${qr.amount?`<div><dt>Số tiền</dt><dd>${vnd(qr.amount)}</dd></div>`:''}
+    ${qr.note?`<div><dt>Nội dung</dt><dd>${clean(qr.note)}</dd></div>`:''}
+  </dl>`;
+}
+
 function showQrResult(value) {
   const qr = readPaymentQr(value);
   if (!qr) return qrDialog('Mã QR này không hỗ trợ thanh toán trong Sổ Chi. Hãy thử mã khác.');
+  if (!canWrite()) return accountDialog();
   const rescan = `<button type="button" class="secondary" data-qr-again>${icon('qr')} Quét lại</button>`;
-  if (qr.type === 'momo') {
-    const link = qr.link || providers.momo.link;
-    showDialog('Thanh toán với MoMo',`
-      ${qr.amount?`<div class="payment-summary"><span>Số tiền</span><strong>${vnd(qr.amount)}</strong></div>`:''}
-      <p class="modal-copy">${qr.link?'Nếu MoMo chưa mở, bấm Mở MoMo để tiếp tục thanh toán.':'Trong MoMo, chọn Quét mã để tiếp tục với QR nhận tiền hoặc QR cửa hàng.'}</p>
-      <div class="modal-actions"><a class="primary" href="${clean(link)}">Mở MoMo ${icon('up')}</a>${rescan}</div>
-      <div class="modal-links"><a class="text-button" href="${providers.momo.fallback}" target="_blank" rel="noopener noreferrer">Tải MoMo</a></div>`);
-    location.assign(link);
-    return;
-  }
-
+  const momo = qr.type==='momo';
   const bankApps = providerIds.filter(id => providers[id].newTab);
   const preferred = state.visibleProviders.filter(id => bankApps.includes(id));
   const choices = [...new Set([...preferred, ...bankApps])];
   const initialApp = preferred.includes(draft.provider) ? draft.provider
     : preferred.includes(qr.bankApp) ? qr.bankApp : preferred[0] || qr.bankApp || choices[0];
-  showDialog('Thanh toán VietQR',`
-    <dl class="qr-details">
-      <div><dt>Ngân hàng nhận</dt><dd>${qr.bankApp ? providers[qr.bankApp].name : qr.bin}</dd></div>
-      <div><dt>Số tài khoản</dt><dd>${clean(qr.account)}</dd></div>
-      ${qr.amount?`<div><dt>Số tiền</dt><dd>${vnd(qr.amount)}</dd></div>`:''}
-      ${qr.note?`<div><dt>Nội dung</dt><dd>${clean(qr.note)}</dd></div>`:''}
-    </dl>
-    <label class="field"><span>Ứng dụng của bạn</span><select id="qr-bank-app">${choices.map(id=>`<option value="${id}" ${id===initialApp?'selected':''}>${providers[id].name}</option>`).join('')}</select></label>
-    ${!qr.amount && qr.bankCode?'<label class="field"><span>Số tiền (VNĐ)</span><input id="qr-amount" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="Nhập số tiền"></label>':''}
-    <p class="modal-copy">${qr.bankCode?'Kiểm tra thông tin trong app trước khi xác nhận. Nếu app chưa tự điền, hãy quét lại mã trong app ngân hàng.':'Mở app ngân hàng và quét lại mã để lấy thông tin chuyển khoản.'}</p>
-    <div class="modal-actions"><a class="primary" id="qr-bank-link">Mở ứng dụng ${icon('up')}</a>${rescan}</div>`);
+  const needsAmount = !qr.amount && Boolean(qr.bankCode);
+  showDialog(momo?'Thanh toán với MoMo':'Thanh toán VietQR',`
+    ${momo?qrDetails(qr):qrDetails({...qr,note:qr.note || (qr.bankCode ? defaultTransferNote : '')}, qr.bankApp ? providers[qr.bankApp].name : qr.bin)}
+    <form id="qr-transfer">
+      ${momo?'':`<label class="field"><span>Ứng dụng của bạn</span><select id="qr-bank-app">${choices.map(id=>`<option value="${id}" ${id===initialApp?'selected':''}>${providers[id].name}</option>`).join('')}</select></label>`}
+      ${needsAmount?'<label class="field"><span>Số tiền (VNĐ)</span><input id="qr-amount" inputmode="numeric" autocomplete="off" maxlength="12" pattern="[0-9]{1,12}" required></label>':''}
+      ${needsAmount?'<p class="modal-copy">Mã QR chưa có số tiền. Nhập số tiền để mở app với thông tin chuyển khoản đã quét.</p>':''}
+      <p class="form-error" role="alert"></p>
+      <div class="modal-actions"><button class="primary" type="submit">Lưu và mở ${momo?'MoMo':'ứng dụng'} ${icon('up')}</button>${rescan}</div>
+    </form>`);
+  const form = dialog.querySelector('#qr-transfer');
+  const button = form.querySelector('button[type="submit"]');
   const bank = dialog.querySelector('#qr-bank-app');
   const amountField = dialog.querySelector('#qr-amount');
-  const link = dialog.querySelector('#qr-bank-link');
-  function updateLink() {
-    const input = amountField?.value || '';
-    const amount = qr.amount || (/^\d{1,12}$/.test(input) ? Number(input) : null);
-    link.href = bankPaymentLink(qr, bank.value, amount, location.origin + '/');
+  let data;
+  async function submitQr() {
+    if (button.disabled) return;
+    if (!canWrite()) return accountDialog();
+    const amount = amountField ? Number(amountField.value) : qr.amount ?? null;
+    if (amount!==null && !validExpenseAmount(amount)) return formError(form,amountError);
+    const provider = momo?'momo':bank.value;
+    data ??= {id:uuid(),amount,category:'other',note:qr.note || 'Thanh toán QR',provider};
+    if (bank) bank.disabled=true;
+    if (amountField) amountField.readOnly=true;
+    formError(form,'');
+    button.disabled=true;
+    dialog.setAttribute('aria-busy','true');
+    let expense;
+    try {
+      expense=await saveExpense(data);
+    } catch(error) {
+      return formError(form,error);
+    } finally {
+      button.disabled=false;
+      dialog.removeAttribute('aria-busy');
+    }
+    render();
+    const link=momo?(qr.link || providers.momo.link):bankPaymentLink(qr,data.provider,data.amount,location.origin+'/');
+    openExpensePayment(expense,link);
   }
-  bank.addEventListener('change', updateLink);
-  amountField?.addEventListener('input', updateLink);
-  updateLink();
-  location.assign(link.href);
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    void submitQr();
+  });
+  if (!needsAmount) void submitQr();
 }
 
 async function openQrCamera(reader) {
@@ -368,23 +393,28 @@ function renderPinLock(recovering=false) {
     </section>
   </main>`;
 }
-function paymentDialog(expense, returnPrompt=false) {
+function paymentDialog(expense, returnPrompt=false, paymentLink) {
   const provider=providers[expense.provider];
   const cat=categoryOf(expense.category);
   const id=clean(expense.id);
+  const link=paymentLink || provider.link;
   showDialog(returnPrompt?'Bạn đã thanh toán chưa?':expense.status==='pending'?'Thanh toán với '+provider.name:'Chi tiết khoản chi',`
     <div class="payment-summary"><span>${clean(cat.name)} · ${provider.name}</span><strong>${vnd(expense.amount)}</strong></div>
     ${expense.note?`<p class="modal-copy">${clean(expense.note)}</p>`:''}
     ${expense.status==='pending'?`
-      <p class="modal-copy">${returnPrompt?'Xác nhận sau khi thấy thanh toán thành công trong ứng dụng.':provider.guide+' Kiểm tra số tiền trong app rồi quay lại đây để xác nhận.'}</p>
-      ${!returnPrompt?`<a class="primary wide" data-open-provider="${id}" href="${provider.link}" ${provider.newTab?'target="_blank" rel="noopener noreferrer"':''}>${icon('qr')} Mở ${provider.name} ${icon('up')}</a>${provider.fallback?`<div class="modal-links"><a class="text-button" href="${provider.fallback}" target="_blank" rel="noopener noreferrer">Không mở được? Xem trang chính thức</a></div>`:''}`:''}`
+      <p class="modal-copy">${returnPrompt?'Xác nhận sau khi thấy thanh toán thành công trong ứng dụng.':(link===provider.link?provider.guide+' ':'')+' Kiểm tra số tiền trong app rồi quay lại đây để xác nhận.'}</p>
+      ${!returnPrompt?`<a class="primary wide" data-open-provider="${id}" href="${clean(link)}" ${provider.newTab?'target="_blank" rel="noopener noreferrer"':''}>${icon('qr')} Mở ${provider.name} ${icon('up')}</a>${provider.fallback?`<div class="modal-links"><a class="text-button" href="${provider.fallback}" target="_blank" rel="noopener noreferrer">Không mở được? Xem trang chính thức</a></div>`:''}`:''}`
     :`<p class="modal-copy">Đã thanh toán · Tạo ngày ${dateText(expense.createdAt)}${expense.resolvedAt?' · Cập nhật '+dateText(expense.resolvedAt):''}</p>`}
     <p class="form-error" role="alert"></p>
-    <div class="modal-actions">
-      ${expense.status==='pending'?`<button class="secondary" data-resolve="cancelled" data-id="${id}">Hủy khoản chi</button><button class="primary" data-resolve="paid" data-id="${id}">${icon('check')} Đã thanh toán</button>`:''}
-      <button type="button" class="danger" data-confirm-delete="${id}">Xóa giao dịch</button>
-    </div>
-    ${expense.status==='pending'?'<p class="form-foot">Đóng cửa sổ này để xác nhận sau trong Lịch sử.</p>':''}`);
+    ${expense.status==='pending'?`<form id="confirm-payment" data-id="${id}">
+      <label class="field"><span>Số tiền thực trả (VNĐ)</span><input name="amount" value="${expense.amount ?? ''}" inputmode="numeric" autocomplete="off" maxlength="12" pattern="[0-9]{1,12}" required></label>
+      <div class="modal-actions">
+        <button type="button" class="secondary" data-resolve="cancelled" data-id="${id}">Hủy khoản chi</button>
+        <button type="submit" class="primary">${icon('check')} Đã thanh toán</button>
+        <button type="button" class="danger" data-confirm-delete="${id}">Xóa giao dịch</button>
+      </div>
+      <p class="form-foot">Đóng cửa sổ này để xác nhận sau trong Lịch sử.</p>
+    </form>`:`<div class="modal-actions"><button type="button" class="danger" data-confirm-delete="${id}">Xóa giao dịch</button></div>`}`);
 }
 function confirmDelete(expense) {
   showDialog('Xóa giao dịch?',`
@@ -524,6 +554,35 @@ function formError(container,error) {
   if (message) message.textContent=error instanceof Error?error.message:String(error);
 }
 function uuid() { return crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''); }
+async function saveExpense(data) {
+  const local=localMode(state.mode);
+  if (local) {
+    const existing=state.expenses.find(expense=>expense.id===data.id);
+    if (existing) return existing;
+  }
+  const expense=local?{...data,status:'pending',createdAt:new Date().toISOString(),resolvedAt:null}
+    :(await request('/api/expenses','POST',data)).expense;
+  const otherExpenses=state.expenses.filter(row=>row.id!==expense.id);
+  const expenses=expense.status==='cancelled'?otherExpenses:[expense,...otherExpenses];
+  if (local) saveLocalState({...state,expenses});
+  state.expenses=expenses;
+  return expense;
+}
+function openExpensePayment(expense, link) {
+  if (expense.status==='cancelled') {
+    if (dialog.open) dialog.close();
+    return notify('Khoản chi đã được hủy.');
+  }
+  if (expense.status!=='pending') return paymentDialog(expense);
+  if (link) paymentDialog(expense,false,link);
+  rememberLaunch(expense.id);
+  try {
+    location.assign(link || providers[expense.provider].link);
+  } catch {
+    clearLaunch();
+    if (!link) paymentDialog(expense);
+  }
+}
 app.addEventListener('input',event=>{
   if (event.target.form?.id!=='expense-form') return;
   if (event.target.name==='amount') {
@@ -556,7 +615,7 @@ app.addEventListener('click',event=>{
     return;
   }
   if ('account' in trigger.dataset) accountDialog();
-  if ('scanQr' in trigger.dataset) qrDialog();
+  if ('scanQr' in trigger.dataset) return canWrite()?qrDialog():accountDialog();
   if ('newCategory' in trigger.dataset) categoryDialog();
   if (trigger.dataset.expense) {
     const expense=state.expenses.find(e=>e.id===trigger.dataset.expense);
@@ -584,37 +643,25 @@ app.addEventListener('submit',async event=>{
   const button=form.querySelector('button[type=submit]');
   if (button.disabled || !state.visibleProviders.includes(draft.provider)) return;
   const amount=Number(draft.amount.replaceAll('.',''));
-  if (!Number.isSafeInteger(amount) || amount<1 || amount>999999999999) return formError(form,'Nhập số tiền từ 1 đến 999.999.999.999 ₫.');
+  if (!validExpenseAmount(amount)) return formError(form,amountError);
   button.disabled=true;
   const data={id:draft.id ||= uuid(),amount,category:draft.category,note:draft.note.trim(),provider:draft.provider};
   let expense;
   try {
-    if (localMode(state.mode)) {
-      expense={...data,status:'pending',createdAt:new Date().toISOString(),resolvedAt:null};
-      const expenses=[expense,...state.expenses];
-      saveLocalState({...state,expenses});
-      state.expenses=expenses;
-    } else {
-      expense=(await request('/api/expenses','POST',data)).expense;
-      const otherExpenses=state.expenses.filter(e=>e.id!==expense.id);
-      state.expenses=expense.status==='cancelled'?otherExpenses:[expense,...otherExpenses];
-    }
+    expense=await saveExpense(data);
   } catch(error) { return formError(form,error); }
   finally { button.disabled=false; }
   Object.assign(draft,{amount:'',note:'',id:null});
   render();
-  if (expense.status==='cancelled') return notify('Khoản chi đã được hủy.');
-  if (expense.status!=='pending') return paymentDialog(expense);
-
-  rememberLaunch(expense.id);
-  try {
-    location.assign(providers[expense.provider].link);
-  } catch {
-    clearLaunch();
-    paymentDialog(expense);
-  }
+  openExpensePayment(expense);
 });
 dialog.addEventListener('submit',async event=>{
+  if (event.target.id==='confirm-payment') {
+    event.preventDefault();
+    const amount=Number(new FormData(event.target).get('amount'));
+    if (!validExpenseAmount(amount)) return formError(dialog,amountError);
+    return resolveExpense(event.target.querySelector('button[type="submit"]'),event.target.dataset.id,'paid',amount);
+  }
   if (event.target.id!=='category-form') return;
   event.preventDefault();
   const form=event.target;
@@ -685,8 +732,11 @@ dialog.addEventListener('click',async event=>{
     return logout(action);
   }
   const {resolve,id}=action.dataset;
-  const deleting='deleteExpense' in action.dataset;
-  if ((!resolve && !deleting) || action.disabled) return;
+  if (resolve || 'deleteExpense' in action.dataset) return resolveExpense(action,id,resolve);
+});
+async function resolveExpense(action,id,status,amount) {
+  if (action.disabled || dialog.getAttribute('aria-busy')==='true') return;
+  const deleting=!status;
   const buttons=dialog.querySelectorAll('button');
   dialog.setAttribute('aria-busy','true');
   buttons.forEach(button=>button.disabled=true);
@@ -698,7 +748,8 @@ dialog.addEventListener('click',async event=>{
       if (!local) await request(path,'DELETE',{});
     } else {
       const prior=state.expenses.find(e=>e.id===id);
-      expense=local?{...prior,status:resolve,resolvedAt:new Date().toISOString()}:(await request(path,'PATCH',{status:resolve})).expense;
+      expense=local?{...prior,amount:amount ?? prior.amount,status,resolvedAt:new Date().toISOString()}
+        :(await request(path,'PATCH',{status,amount})).expense;
     }
     const removed=deleting || expense.status==='cancelled';
     const expenses=removed?state.expenses.filter(e=>e.id!==id):state.expenses.map(e=>e.id===id?expense:e);
@@ -716,7 +767,7 @@ dialog.addEventListener('click',async event=>{
     buttons.forEach(button=>button.disabled=false);
     if (dialog.open) action.focus();
   }
-});
+}
 function rememberLaunch(id) {
   launching=id;
   try { sessionStorage.setItem('sochi.launch',id); } catch {}
