@@ -4,16 +4,19 @@ Webapp tiếng Việt để ghi khoản chi, mở MoMo hoặc ứng dụng ngân
 
 ## Luồng thanh toán
 
+Chọn **Quét QR** trên màn hình Tổng quan để dùng camera trên HTTPS hoặc đọc mã từ ảnh. Sổ Chi tự mở MoMo khi nhận diện mã MoMo, hoặc mở app ngân hàng đã chọn cho mã VietQR. Liên kết thanh toán MoMo mở giao dịch, còn mã QR nhận tiền hoặc QR cửa hàng có thể cần dùng **Quét mã** trong MoMo. Các app ngân hàng hỗ trợ tự điền sẽ mở với thông tin chuyển khoản khi mã có sẵn số tiền. Nếu trình duyệt chặn mở tự động, dùng nút mở app trên màn hình kết quả. Camera và ảnh được xử lý trên thiết bị.
+
+Để theo dõi khoản chi trong Sổ Chi, dùng luồng **Khoản chi mới**.
+
 1. Nhập số tiền bằng VND, chọn danh mục và ứng dụng.
-2. Sổ Chi lưu khoản ở trạng thái **Chờ xác nhận** trước khi mở app thanh toán. Số tiền nhập dùng để theo dõi và cần được kiểm tra lại trên ứng dụng thanh toán.
-3. Mở ứng dụng và chọn chức năng quét mã QR. Sổ Chi dùng deeplink VietQR để mở ứng dụng ngân hàng và dùng liên kết mở app của MoMo.
-4. Quay lại Sổ Chi, chọn **Đã thanh toán** hoặc **Hủy khoản chi**. Có thể xử lý sau trong **Lịch sử**. Phân tích chỉ tính khoản đã xác nhận, theo tháng xác nhận ở múi giờ Việt Nam.
+2. Bấm **Tiếp tục thanh toán**. Sổ Chi lưu khoản ở trạng thái **Chờ xác nhận** rồi mở ngay app đã chọn. Kiểm tra số tiền và thực hiện thanh toán trong app đó.
+3. Quay lại Sổ Chi, chọn **Đã thanh toán** hoặc **Hủy khoản chi**. Bạn cũng có thể mở lại app thanh toán từ khoản chờ trong **Lịch sử**. Phân tích chỉ tính khoản đã xác nhận, theo tháng xác nhận ở múi giờ Việt Nam.
 
 Trong **Danh mục → Ứng dụng thanh toán**, chọn các ứng dụng bạn muốn thấy khi ghi khoản chi mới rồi bấm **Lưu lựa chọn**. Mặc định có MoMo, MBBank và VCB Digibank. Sổ Chi lưu lựa chọn theo tài khoản đã đăng nhập hoặc trong trình duyệt ở chế độ dùng thử.
 
 Với QR do người nhận tạo và quét trong app bên ngoài, Sổ Chi dùng xác nhận thủ công. Callback của MoMo dành cho các lệnh thanh toán do đối tác tạo trước với mã đơn riêng.
 
-- [VietQR Bank Deeplink](https://www.vietqr.io/deeplink/bank-apps)
+- [VietQR Bank Deeplink](https://www.vietqr.io/deeplink)
 - [MoMo One-Time Payments](https://developers.momo.vn/v3/docs/payment/api/wallet/onetime/)
 - [MB hướng dẫn QR Pay](https://www.mbbank.com.vn/tin-tuc/blog/thanh-toan-bang-ma-qr)
 - [Vietcombank hướng dẫn chuyển tiền bằng QR](https://portal.vietcombank.com.vn/content/personal/KhoAnh/20221130_HDSD%20VCB%20DIGIBANK/Tao%20ma%20va%20chuyen%20tien%20bang%20QR.pdf#page=1)
@@ -36,6 +39,12 @@ npm run dev
 ```
 
 Mở http://localhost:4173. Chế độ dùng thử lưu dữ liệu riêng trong trình duyệt. Trong menu **Tài khoản**, chọn **Xóa giao dịch mẫu** để bắt đầu với lịch sử trống.
+
+### Tài khoản ảo
+
+Đặt `AUTH_MODE=dummy` trong `.env` rồi chạy `npm start`. Sổ Chi tự mở tài khoản `dummy@example.test`, bỏ qua bước đăng nhập và nhập PIN. Có thể tạo khoản chi, danh mục và lưu cài đặt thanh toán. Dữ liệu bắt đầu trống và được lưu riêng trong trình duyệt.
+
+Để bật trên Vercel, đặt `AUTH_MODE=dummy` trong biến môi trường của deployment. Với Worker Sites, đặt cùng biến trong môi trường Worker. Bỏ biến này và khởi động lại để dùng luồng đăng nhập thông thường.
 
 ## Chạy độc lập với Google và PostgreSQL
 

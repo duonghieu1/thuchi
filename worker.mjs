@@ -5,9 +5,10 @@ export default {
     const url=new URL(request.url);
     try {
       if (url.pathname.startsWith('/api/')) {
-        const user=sitesIdentity(request);
+        const mode=env.AUTH_MODE==='dummy'?'dummy':'sites';
+        const user=mode==='sites'?sitesIdentity(request):null;
         const db={all:async (sql,params)=>(await env.DB.prepare(sql).bind(...params).all()).results};
-        return await api(request,{db,user,mode:'sites',origin:url.origin,pinSecret:env.PIN_SECRET});
+        return await api(request,{db,user,mode,origin:url.origin,pinSecret:env.PIN_SECRET});
       }
       const name=url.pathname==='/'?'index.html':url.pathname.slice(1);
       if (!['GET','HEAD'].includes(request.method) || !Object.hasOwn(files,name)) return new Response('Not found',{status:404});

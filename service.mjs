@@ -14,7 +14,8 @@ const baseHeaders = {
 };
 export function asset(body,type,cache='no-cache') {
   return new Response(body,{headers:{...baseHeaders,'content-type':type,'cache-control':cache,
-    'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'"}});
+    ...(type===mime.html?{'permissions-policy':'camera=(self), microphone=(), geolocation=()'}:{}),
+    'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'"}});
 }
 export function json(value,status=200) {
   return Response.json(value,{status,headers:{...baseHeaders,'cache-control':'private, no-store'}});
@@ -161,6 +162,11 @@ async function securityWrite(path,body,{db,user,mode,pinSecret,security,unlockTo
 export async function api(request,{db,user,mode,origin,pinSecret=''}) {
   const {pathname}=new URL(request.url);
   const {method}=request;
+  if (mode==='dummy') {
+    if (method!=='GET' || pathname!=='/api/state') return fail('Dữ liệu tài khoản ảo chỉ lưu trên trình duyệt.',404);
+    const profile={name:'Tài khoản ảo',email:'dummy@example.test'};
+    return json({mode,user:profile,expenses:[],categories:[],visibleProviders:defaultProviders});
+  }
   const security=user?(await db.all('SELECT * FROM account_security WHERE owner = ?',[user.id]))[0]:null;
   const unlockToken=request.headers.get('x-sochi-unlock');
   const securityRoute=pathname.startsWith('/api/security/');
@@ -251,5 +257,6 @@ export async function api(request,{db,user,mode,origin,pinSecret=''}) {
 }
 export const mime = {
   html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',
-  png:'image/png',woff2:'font/woff2',webmanifest:'application/manifest+json; charset=utf-8'
+  png:'image/png',woff2:'font/woff2',webmanifest:'application/manifest+json; charset=utf-8',
+  txt:'text/plain; charset=utf-8'
 };
